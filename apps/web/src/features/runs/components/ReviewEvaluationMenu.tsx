@@ -1,13 +1,8 @@
 /**
- * "Create evaluation report" — the run's deliverable, not the Overview tab's.
+ * Opens the run's evaluation report menu from the Overview header.
  *
- * It used to sit inside the Overview pane, which made it look like a property
- * of that one tab and left it stranded in an otherwise empty strip. It belongs
- * on the run's own tab row, right-aligned opposite the tabs: run-scoped, always
- * reachable, and never competing with the pane's content.
- *
- * R38: the trigger is all that lives here — the export's progress and output are
- * watched via the Flights pill and the flight's Evaluation Report stage.
+ * The Flights pill and the flight's Evaluation Report stage track export
+ * progress and output.
  */
 import { useCallback, useRef, useState } from 'react'
 import { usePopoverDismiss } from '@/shared/ui/Overlays'

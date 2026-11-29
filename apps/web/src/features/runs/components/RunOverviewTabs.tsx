@@ -1,7 +1,7 @@
 import { clientLabel } from '@/shared/ui/external-client-branding'
 import { RecordedTestChanges } from './RecordedTestChanges'
 import { pinnedPlanSummary } from '@shared/agent-models'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import type { RepoBranchSnapshot, ServiceManifestEntry, RunManifest } from '@shared/run-manifest'
 import type { RunSummary } from '@shared/run-detail'
 import { useExternalAudit } from '../state/use-external-audit'
@@ -102,17 +102,16 @@ export function RunOverviewTab({
     ...services.filter((service) => !needsAttention(service)),
   ]
   return (
-    <RunPane padded>
-      <RunFactsCard manifest={manifest}>
-        {isAssertionExportable(manifest.status) && (
-          <div className="-my-1 shrink-0">
-            <ReviewEvaluationMenu
-              runId={manifest.runId}
-              onExportStarted={(task) => onOpenEvaluationReport?.(task.feature)}
-            />
-          </div>
-        )}
-      </RunFactsCard>
+    <RunPane
+      heading="At a glance"
+      actions={isAssertionExportable(manifest.status) && (
+        <ReviewEvaluationMenu
+          runId={manifest.runId}
+          onExportStarted={(task) => onOpenEvaluationReport?.(task.feature)}
+        />
+      )}
+    >
+      <RunFactsCard manifest={manifest} />
       <RecordedTestChanges manifest={manifest} onCompare={onCompareTests} />
       {manifest.executionType === 'boot' && manifest.status !== 'running' && view.primaryAlert && (
         <div className={`mt-4 rounded-md border px-2.5 py-2 text-xs ${alertClass(view.primaryAlert.tone)}`}>
@@ -170,14 +169,10 @@ export interface RunFact {
 
 const NO_VALUE = '—'
 
-function RunFactsCard({ manifest, children }: { manifest: RunManifest; children?: ReactNode }) {
+function RunFactsCard({ manifest }: { manifest: RunManifest }) {
   const facts = runFacts(manifest, durationBetween(manifest.startedAt, manifest.endedAt))
   return (
     <section className="cl-card overflow-hidden" data-testid="run-facts">
-      <div className="cl-card-head">
-        <h2 className="cl-rubric min-w-0 flex-1 truncate">At a glance</h2>
-        {children}
-      </div>
       <dl className="cl-card-body grid grid-cols-[118px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs">
         {facts.map((fact) => <RunFactRow key={fact.label} fact={fact} />)}
       </dl>
@@ -307,7 +302,7 @@ export function VerifyOverviewTab({
 }) {
   const targets = manifest.verification?.targets ?? []
   return (
-    <RunPane padded>
+    <RunPane heading="At a glance">
       <RunFactsCard manifest={manifest} />
       <RecordedTestChanges manifest={manifest} onCompare={onCompareTests} />
       {view.primaryAlert && (
@@ -355,7 +350,7 @@ export function RunLogsTab({
   )
 
   return (
-    <RunPane padded>
+    <RunPane heading="Activity timeline">
       {rows.length === 0 ? (
         <EmptyState {...EMPTY_COPY.lifecycle} icon={EmptyGlyph.timeline} />
       ) : (

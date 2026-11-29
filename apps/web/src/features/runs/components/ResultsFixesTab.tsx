@@ -8,7 +8,7 @@ import { shortTime } from '@/shared/lib/format'
 import { EmptyState } from '@/shared/ui/EmptyState'
 import { EMPTY_COPY } from '@/shared/ui/empty-state-copy'
 import { AlertCircleIcon, ChevronRightIcon } from '@/shared/ui/Icons'
-import { Tab } from '@/shared/ui/Tab'
+import { Segmented } from '@/shared/ui/FormFields'
 import { StepStatusBadge } from '@/shared/ui/TestCodeBlock'
 import { TestIdBadge } from '@/shared/ui/TestIdBadge'
 import { Tooltip } from '@/shared/ui/Tooltip'
@@ -21,6 +21,11 @@ import { RunPane } from './RunPane'
 import { TestResultDialog } from './TestResultDialog'
 
 export type ResultsView = 'tests' | 'terminal'
+
+const RESULTS_VIEWS: ReadonlyArray<{ value: ResultsView; label: string }> = [
+  { value: 'tests', label: 'Formatted' },
+  { value: 'terminal', label: 'Playwright' },
+]
 
 /**
  * Results & Fixes: every recorded test, one row each, and the Playwright
@@ -68,27 +73,21 @@ export function ResultsFixesTab({
   const open = view === 'tests' ? evidence.cases.find((c) => c.caseKey === selection.caseKey) : undefined
   return (
     <RunPane
-      scroll={false}
-      bar={
+      heading="Run evidence"
+      scroll={view === 'tests'}
+      actions={
         <>
-          {/* The same run either laid out per test or as the runner printed it. */}
-          <Tab active={view === 'tests'} onClick={() => onViewChange('tests')} className="shrink-0 whitespace-nowrap">Formatted</Tab>
-          <Tab active={view === 'terminal'} onClick={() => onViewChange('terminal')} className="shrink-0 whitespace-nowrap">Playwright</Tab>
+          <Segmented value={view} onChange={onViewChange} options={RESULTS_VIEWS} ariaLabel="Results view" />
           {changes && (
-            <>
-              <div className="min-w-2 flex-1" />
-              {/* The results show what the repair proved; its changes are the
-                  fix itself, one click away where they are reviewed and shipped. */}
-              <button
-                type="button"
-                onClick={changes.onOpen}
-                title="Every file the repair agent changed in this run, per repo — review it or open a pull request"
-                className="cl-button mb-1 shrink-0 px-2 py-1 text-[11px] font-medium"
-                data-testid="run-changes-button"
-              >
-                Changes · {changes.repos} {changes.repos === 1 ? 'repo' : 'repos'}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={changes.onOpen}
+              title="Every file the repair agent changed in this run, per repo — review it or open a pull request"
+              className="cl-button shrink-0 whitespace-nowrap px-2 py-1 text-[11px] font-medium"
+              data-testid="run-changes-button"
+            >
+              Changes · {changes.repos} {changes.repos === 1 ? 'repo' : 'repos'}
+            </button>
           )}
         </>
       }
@@ -97,11 +96,11 @@ export function ResultsFixesTab({
         <PaneTerminal runId={m.runId} paneId="playwright" emptyState={{ idle: EMPTY_COPY.panePlaywrightIdle, missing: EMPTY_COPY.panePlaywrightMissing }} />
       )}
       {view === 'tests' && (
-        <div className="h-full overflow-y-auto scrollbar-thin" style={{ background: 'var(--bg-base)', scrollbarGutter: 'stable' }} data-testid="results-tests">
+        <div className="space-y-3" data-testid="results-tests">
           <RunTroubleshootingHistory detail={detail} />
           {diagnostics && <VerificationDiagnosticsPanel diagnostics={diagnostics} />}
           {unmatchedTest && (
-            <p className="mx-4 mb-0 mt-4 text-[11px]" style={{ color: 'var(--text-muted)' }} data-testid="stale-test-link">
+            <p className="text-[11px] text-muted" data-testid="stale-test-link">
               This link names a test this run did not record ({unmatchedTest}). Pick a test below.
             </p>
           )}
@@ -143,7 +142,7 @@ function CaseList({ cases, numbers, openKey, onOpen }: {
   }, [openKey])
   if (cases.length === 0) return <EmptyState {...EMPTY_COPY.playback} />
   return (
-    <div className="flex flex-col gap-2 p-4 text-xs">
+    <div className="flex flex-col gap-2 text-xs">
       {cases.map((c) => {
         const recovered = recoveredNote(c)
         return (
@@ -193,7 +192,7 @@ function UnplacedEvidence({ detail, evidence }: { detail: RunDetail; evidence: R
   const unassigned = detail.unassignedArtifacts ?? []
   if (unassigned.length === 0 && evidence.unplacedAttempts.length === 0) return null
   return (
-    <div className="px-4 pb-4">
+    <div className="space-y-3">
       {unassigned.length > 0 && (
         <ArtifactList
           title="Artifacts no test claimed"
@@ -202,7 +201,7 @@ function UnplacedEvidence({ detail, evidence }: { detail: RunDetail; evidence: R
         />
       )}
       {evidence.unplacedAttempts.length > 0 && (
-        <section aria-label="Results outside a recorded execution" className="mt-3" data-testid="unplaced-attempts">
+        <section aria-label="Results outside a recorded execution" data-testid="unplaced-attempts">
           <SectionHeader>Results outside a recorded execution</SectionHeader>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
             {evidence.unplacedAttempts.map((a) => (

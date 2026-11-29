@@ -6,6 +6,7 @@ import { clientLabel as brandingClientLabel, clientKindToDesktopAgent } from '@/
 import { ExternalAgentCard, ExternalClientCta, ExternalMetaFact, ExternalStatusPill, agentJobTone, pillPalette, useExternalClientAction, type PillPalette } from '@/shared/ui/ExternalAgentCard'
 import { presentRunStatus } from '../utils/run-presentation'
 import { AGENT_WAITING_STATE } from '../utils/run-waiting-state'
+import { RunPane } from './RunPane'
 
 interface Props {
   runId: string
@@ -41,54 +42,56 @@ export function ExternalHealPanel({ runId: _runId, runStatus, session }: Props) 
   const clientKind = session?.clientKind ?? 'other'
 
   return (
-    <ExternalAgentCard
-      clientKind={clientKind}
-      fill
-      eyebrow="External agent session"
-      headline={clientLabel(clientKind)}
-      statusPill={
+    <RunPane
+      heading="External agent session"
+      actions={
         displayedStatus && (
           <ExternalStatusPill label={statusLabel(displayedStatus)} palette={statusPalette(displayedStatus)} />
         )
       }
-      meta={session && (
-        <div className="cl-heal-session-facts">
-          <ExternalMetaFact label="Heartbeat">
-            {ageMs === null ? '—' : <span className="flex items-center gap-1.5 tabular-nums" style={{ color: heartbeatColor }}>
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{
-                  background: heartbeatColor,
-                  boxShadow: isLive ? `0 0 6px ${heartbeatColor}` : 'none',
-                }}
-                aria-hidden
-              />
-              <span>{ageLabel(ageMs)}</span>
-            </span>}
-          </ExternalMetaFact>
-          <ExternalMetaFact label="Cycles">{session.cycleCount}</ExternalMetaFact>
-        </div>
-      )}
-      body={sessionMessage(runStatus, session)}
     >
-      {action?.kind === 'app' && (
-        <>
-          <div className="cl-heal-session-launcher">
-            <ExternalClientCta
-              label={`Open ${action.agent === 'claude' ? 'Claude' : 'Codex'}`}
-              compact
-              onClick={action.open}
-              busy={action.busy}
-            />
+      <ExternalAgentCard
+        clientKind={clientKind}
+        headline={clientLabel(clientKind)}
+        meta={session && (
+          <div className="cl-heal-session-facts">
+            <ExternalMetaFact label="Heartbeat">
+              {ageMs === null ? '—' : <span className="flex items-center gap-1.5 tabular-nums" style={{ color: heartbeatColor }}>
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    background: heartbeatColor,
+                    boxShadow: isLive ? `0 0 6px ${heartbeatColor}` : 'none',
+                  }}
+                  aria-hidden
+                />
+                <span>{ageLabel(ageMs)}</span>
+              </span>}
+            </ExternalMetaFact>
+            <ExternalMetaFact label="Cycles">{session.cycleCount}</ExternalMetaFact>
           </div>
-          {openError && (
-            <div role="alert" className="mt-2 text-[11px]" style={{ color: 'var(--danger)' }}>
-              {openError}
+        )}
+        body={sessionMessage(runStatus, session)}
+      >
+        {action?.kind === 'app' && (
+          <>
+            <div className="cl-heal-session-launcher">
+              <ExternalClientCta
+                label={`Open ${action.agent === 'claude' ? 'Claude' : 'Codex'}`}
+                compact
+                onClick={action.open}
+                busy={action.busy}
+              />
             </div>
-          )}
-        </>
-      )}
-    </ExternalAgentCard>
+            {openError && (
+              <div role="alert" className="mt-2 text-[11px]" style={{ color: 'var(--danger)' }}>
+                {openError}
+              </div>
+            )}
+          </>
+        )}
+      </ExternalAgentCard>
+    </RunPane>
   )
 }
 

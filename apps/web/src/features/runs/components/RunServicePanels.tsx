@@ -5,12 +5,11 @@ import type { RunBootFailure, ServiceStatus } from '@shared/run-state'
 import { bootFailureSummary, bootNextAction, compilerErrors, UNPRESERVED_CAUSE } from '@/shared/ui/BootEvidence'
 import { StatusDot } from '@/shared/ui/atoms'
 import { alertClass } from './RunDiagnosticsPanels'
-import { branchTooltip } from '../utils/run-detail-playback'
-import { servicePrimaryLabel, serviceTabLabelParts } from './RunOverviewTabs'
+import { branchForService, branchTooltip } from '../utils/run-detail-playback'
+import { repoServiceCount, servicePrimaryLabel, serviceTabLabelParts } from './RunOverviewTabs'
 import { dependencyIncompatibilityReason, type RunDependencyProvenance } from '@shared/dependency-provenance'
 import { openRunLog } from '../utils/open-run-log'
 import { CompilerErrorRow } from './BootFailureDialog'
-import { Tab } from '@/shared/ui/Tab'
 
 /** The service card's state chip — the same tinted face as a playback test's
  *  verdict chip, so READY and FAILED on one run read as one vocabulary. */
@@ -42,42 +41,42 @@ function hasSpecificNextAction(failure: RunBootFailure): boolean {
     || failure.classification === 'empty-output'
 }
 
-export function ServiceTabButton({
-  service,
-  branch,
-  active,
-  onClick,
-  siblings = 1,
+export function ServicePicker({
+  services,
+  repoBranches,
+  activeService,
+  onSelect,
 }: {
-  service: ServiceManifestEntry
-  branch: RepoBranchSnapshot | null
-  active: boolean
-  onClick: () => void
-  /** Services sharing this one's repo, including itself. */
-  siblings?: number
+  services: readonly ServiceManifestEntry[]
+  repoBranches: RepoBranchSnapshot[]
+  activeService: ServiceManifestEntry
+  onSelect: (serviceKey: string) => void
 }) {
-  const labelParts = serviceTabLabelParts(service, branch, siblings)
+  const describe = (service: ServiceManifestEntry) => {
+    const branch = branchForService(service, repoBranches)
+    const parts = serviceTabLabelParts(service, branch, repoServiceCount(service, services))
+    const status = service.status === 'stopped' ? undefined : service.status
+    const label = [parts.primary, parts.branch, status].filter(Boolean).join(' · ')
+    return { label, title: branch ? branchTooltip(service, branch) : label }
+  }
+  const selected = describe(activeService)
+  if (services.length === 1) {
+    return <span className="truncate text-xs text-muted" title={selected.title}>{selected.label}</span>
+  }
   return (
-    <Tab
-      active={active}
-      onClick={onClick}
-      title={branch ? branchTooltip(service, branch) : labelParts.primary}
-      // Same face and geometry as the run's primary tabs — a sub-tab is still
-      // a tab, and the old chip-sized variant read as a filter.
-      className="flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap"
+    <select
+      aria-label="Select a service"
+      className="cl-input themed-select min-w-0 max-w-full truncate py-1 pl-2 pr-7 text-xs"
+      title={selected.title}
+      value={activeService.safeName}
+      onChange={(event) => onSelect(event.target.value)}
     >
-      {/* The label comes first so every sub-tab strip starts its text on the
-          same left edge. The status dot used to lead, and since it reserves its
-          slot even when a stopped service paints it transparent, it indented
-          Services' tabs relative to Playwright's by an invisible 6px. */}
-      <span className="max-w-[150px] truncate">{labelParts.primary}</span>
-      <ServiceStatusDot status={service.status} />
-      {labelParts.branch && (
-        <span className="max-w-[120px] truncate rounded px-1 py-0.5 text-[10px]" style={{ background: 'var(--bg-selected)', color: branch?.dirty ? 'var(--warning)' : 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-          @ {labelParts.branch}
-        </span>
-      )}
-    </Tab>
+      {services.map((service) => (
+        <option key={service.safeName} value={service.safeName}>
+          {describe(service).label}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -327,24 +326,6 @@ export function CopyIconButton({ label, value }: { label: string; value: string 
     >
       <CopyIcon size={11} />
     </button>
-  )
-}
-
-export function ServiceStatusDot({ status }: { status?: ServiceStatus }) {
-  // Fixed 6×6 slot reserved regardless of status, so the chip text never
-  // shifts when the dot appears/disappears (e.g. on `stopped`).
-  const color =
-    status === 'ready' ? 'var(--success)'      // green
-    : status === 'starting' ? 'var(--warning)' // yellow (pulses)
-    : status === 'timeout' || status === 'failed' ? 'var(--danger)'  // red
-    : status === 'queued' ? 'var(--text-muted)' // grey (waiting in queue)
-    : 'transparent'                     // stopped or undefined
-  return (
-    <span
-      aria-label={status ? `service ${status}` : undefined}
-      className={`inline-block h-1.5 w-1.5 rounded-full shrink-0${status === 'starting' ? ' canary-pulse' : ''}`}
-      style={{ background: color }}
-    />
   )
 }
 

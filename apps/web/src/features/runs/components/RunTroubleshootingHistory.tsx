@@ -10,7 +10,7 @@ export function RunTroubleshootingHistory({ detail }: { detail: RunDetail }) {
     refreshKey: detail.collaboration?.revision ?? detail.manifest.status,
   })
   if (!history.value?.length) return history.error ? <p role="status">Troubleshooting history is unavailable. Retrying…</p> : null
-  return <section className="cl-card m-3" aria-label="Troubleshooting history">
+  return <section className="cl-card overflow-hidden" aria-label="Troubleshooting history">
     <div className="cl-card-head"><h2 className="cl-rubric">Troubleshooting history</h2></div>
     <div className="cl-card-body space-y-3 text-xs">
       {history.error && <p role="status">History may be stale. Retrying…</p>}

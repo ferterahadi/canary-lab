@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { RUN_PANE_BAR_HEIGHT, RunPane } from './RunPane'
+import { RunPane } from './RunPane'
 import { healEmptyCopy } from './RunDetailColumn'
 
 let container: HTMLDivElement
@@ -19,32 +19,33 @@ afterEach(() => {
 })
 
 describe('RunPane', () => {
-  it('renders no chrome of its own when the pane has no sub-tabs', async () => {
+  it('uses the shared inset and header even without actions', async () => {
     await act(async () => {
-      root.render(<RunPane padded>body</RunPane>)
+      root.render(<RunPane heading="Activity timeline">body</RunPane>)
     })
-    // The tab the user clicked already names the pane — a title bar here would
-    // repeat it and push the content down for nothing.
-    expect(container.querySelector('.cl-panel-header')).toBeNull()
-    expect(container.textContent).toBe('body')
+    const header = container.querySelector('header')!
+    expect(header.textContent).toBe('Activity timeline')
+    expect(header.classList.contains('h-9')).toBe(true)
+    expect(header.parentElement?.classList.contains('p-4')).toBe(true)
+    expect(header.parentElement?.classList.contains('gap-3')).toBe(true)
+    expect(header.nextElementSibling?.textContent).toBe('body')
   })
 
-  it('renders a fixed-height rail for the panes that do have sub-tabs', async () => {
+  it('keeps controls on the same heading row', async () => {
     await act(async () => {
-      root.render(<RunPane bar={<button type="button">Playback</button>}>body</RunPane>)
+      root.render(<RunPane heading="Run evidence" actions={<button type="button">Playwright</button>}>body</RunPane>)
     })
-    const bar = container.querySelector('.cl-panel-header')
-    expect(bar?.className).toContain(RUN_PANE_BAR_HEIGHT)
-    expect(bar?.textContent).toBe('Playback')
+    expect(container.querySelector('header h2')?.textContent).toBe('Run evidence')
+    expect(container.querySelector('header button')?.textContent).toBe('Playwright')
   })
 
   it('scrolls its content with a stable gutter so a growing pane does not shift sideways', async () => {
     await act(async () => {
-      root.render(<RunPane padded>body</RunPane>)
+      root.render(<RunPane heading="Activity timeline">body</RunPane>)
     })
-    const scroller = container.firstElementChild?.firstElementChild as HTMLElement
+    const scroller = container.firstElementChild?.lastElementChild as HTMLElement
     expect(scroller.style.scrollbarGutter).toBe('stable')
-    expect(scroller.className).toContain('p-4')
+    expect(scroller.textContent).toBe('body')
   })
 })
 

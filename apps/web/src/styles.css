@@ -2329,6 +2329,7 @@ body {
   min-height: 0;
   flex-direction: column;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .cl-heal-output { display: flex; flex: 1 0 160px; min-height: 0; flex-direction: column; overflow: hidden; }
@@ -2340,7 +2341,7 @@ body {
 }
 .cl-manual-heal {
   flex: none;
-  margin: 8px 16px 16px;
+  margin: 0 0 12px;
   overflow: hidden;
   font-size: 12px;
   color: var(--text-primary);
@@ -2436,10 +2437,8 @@ body {
 .cl-heal-session-launcher + [role="alert"] { grid-column: 1 / -1; }
 .cl-heal-tab button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .cl-heal-tab [data-empty-reason="nothing-to-report"] > span:first-child { box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 6%, transparent); }
-.cl-heal-output > [data-pane-idle="false"] { border-top: 1px solid var(--border-subtle); }
-.cl-heal-output .cl-card-head { background: color-mix(in srgb, var(--bg-elevated) 65%, var(--bg-surface)); }
+.cl-heal-tab .cl-card-head { background: color-mix(in srgb, var(--bg-elevated) 65%, var(--bg-surface)); }
 @container (max-width: 480px) {
-  .cl-manual-heal { margin-inline: 10px; }
   .cl-heal-handoff, .cl-heal-signals { padding: 12px; }
 }
 @media (pointer: coarse) {

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RunStatus } from '@shared/run-state'
 import type { RunArrivalTab, RunLocation } from '@/shared/lib/workspace-view-state'
-import { branchForService } from '../utils/run-detail-playback'
 import { useRun } from '../state/RunsContext'
 import { deriveRunViewModel } from '../utils/run-view-model'
 import { RunStatusIndicator } from './RunStatusIndicator'
@@ -13,7 +12,7 @@ import { ExternalHealPanel } from './ExternalHealPanel'
 import { RunQueueBanner } from './RunQueueBanner'
 import { TestReviewBanner } from './TestReviewBanner'
 import { ManualHealBanner } from './ManualHealBanner'
-import { RunLogsTab, RunOverviewTab, VerifyOverviewTab, repoServiceCount } from './RunOverviewTabs'
+import { RunLogsTab, RunOverviewTab, VerifyOverviewTab } from './RunOverviewTabs'
 import { RunPane } from './RunPane'
 import { ResultsFixesTab, type ResultsView } from './ResultsFixesTab'
 import { ChangesTab } from './ChangesTab'
@@ -21,7 +20,7 @@ import { CODE_DIALOG_SIZE, Modal } from '@/shared/ui/Overlays'
 import type { ResultsSelection, ServiceLogAnchor } from '../utils/results-fixes'
 import { ServiceLogInspector } from './ServiceLogInspector'
 import { useResultsFocus } from '../state/use-results-focus'
-import { ServiceTabButton } from './RunServicePanels'
+import { ServicePicker } from './RunServicePanels'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { Tab } from '@/shared/ui/Tab'
 import { BootFailureDialog } from './BootFailureDialog'
@@ -249,12 +248,10 @@ export function RunDetailColumn({
   const view = deriveRunViewModel(detail, transient)
   const services = m.services
   const repoBranches = m.repoBranches ?? []
-  const requestedService = serviceKey === null ? -1 : services.findIndex((s) => s.safeName === serviceKey)
-  const serviceIdx = Math.max(0, requestedService)
-  const activeService = services[serviceIdx]
+  const activeService = services.find((service) => service.safeName === serviceKey) ?? services[0]
   // A link can outlive the service it named (a suite that no longer starts
   // it); say so rather than showing another service's log as if it were it.
-  const staleService = serviceKey !== null && requestedService === -1 ? serviceKey : null
+  const staleService = serviceKey !== null && activeService?.safeName !== serviceKey ? serviceKey : null
   const showAgentSession = isTerminalRunStatus(m.status) || agentPaneExited
   // External heal keeps its own panel: the parked/claimed state is the answer there.
   const reviewAvailable = view.waiting?.kind === 'test-review' && !!onOpenSpecReview
@@ -321,7 +318,7 @@ export function RunDetailColumn({
           {!isBootRun && <Tab active={tab === 'results'} onClick={() => setTab('results')} className="shrink-0 whitespace-nowrap">Results &amp; Fixes</Tab>}
         </nav>
       </header>
-      <div className="flex-1 min-h-0 overflow-hidden mt-2">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {tab === 'overview' && (
           isVerify ? (
             <VerifyOverviewTab manifest={m} view={view} onCompareTests={onOpenSpecReview ? () => onOpenSpecReview(m.feature, m.runId) : undefined} />
@@ -340,44 +337,47 @@ export function RunDetailColumn({
         {!isVerify && tab === 'run-logs' && (
           <RunLogsTab view={view} summary={detail.summary} runId={m.runId} runStatus={m.status} />
         )}
-        {!isVerify && tab === 'services' && services.length > 0 && (
+        {!isVerify && tab === 'services' && (
           <RunPane
-            scroll={false}
-            bar={
-              <>
-                {services.map((s, i) => (
-                  <ServiceTabButton
-                    key={s.safeName}
-                    service={s}
-                    branch={branchForService(s, repoBranches)}
-                    active={i === serviceIdx}
-                    onClick={() => { setServiceKey(s.safeName); setLogAnchor(null) }}
-                    siblings={repoServiceCount(s, services)}
-                  />
-                ))}
-              </>
-            }
-          >
-            {staleService && activeService && (
-              <p className="m-0 shrink-0 border-b px-3 py-2 text-[11px]" style={{ borderColor: 'var(--border-default)', color: 'var(--text-muted)' }} data-testid="stale-service-link">
-                This link names a service this run did not start ({staleService}); showing {activeService.name}.
-              </p>
+            heading="Service output"
+            scroll={!activeService}
+            actions={activeService && (
+              <ServicePicker
+                services={services}
+                repoBranches={repoBranches}
+                activeService={activeService}
+                onSelect={(key) => { setServiceKey(key); setLogAnchor(null) }}
+              />
             )}
-            {activeService && logAnchor?.service === activeService.safeName ? (
-              <ServiceLogInspector
-                key={JSON.stringify(logAnchor)}
-                runId={m.runId}
-                anchor={logAnchor}
-                serviceName={activeService.name}
-                onBack={() => setTab('results')}
-                onLatest={() => setLogAnchor(null)}
-              />
-            ) : activeService && (
-              <PaneTerminal
-                runId={m.runId}
-                paneId={`service:${activeService.safeName}`}
-                emptyState={{ idle: EMPTY_COPY.paneServiceIdle, missing: EMPTY_COPY.paneServiceMissing }}
-              />
+          >
+            {activeService ? (
+              <div className="flex h-full min-h-0 flex-col gap-3">
+                {staleService && (
+                  <p className="shrink-0 text-[11px] text-muted" data-testid="stale-service-link">
+                    This link names a service this run did not start ({staleService}); showing {activeService.name}.
+                  </p>
+                )}
+                <div className="min-h-0 flex-1 overflow-hidden rounded-md">
+                  {logAnchor?.service === activeService.safeName ? (
+                    <ServiceLogInspector
+                      key={JSON.stringify(logAnchor)}
+                      runId={m.runId}
+                      anchor={logAnchor}
+                      serviceName={activeService.name}
+                      onBack={() => setTab('results')}
+                      onLatest={() => setLogAnchor(null)}
+                    />
+                  ) : (
+                    <PaneTerminal
+                      runId={m.runId}
+                      paneId={`service:${activeService.safeName}`}
+                      emptyState={{ idle: EMPTY_COPY.paneServiceIdle, missing: EMPTY_COPY.paneServiceMissing }}
+                    />
+                  )}
+                </div>
+              </div>
+            ) : (
+              <EmptyState compact reason="not-yet" title="No services recorded for this run" />
             )}
           </RunPane>
         )}
@@ -405,63 +405,47 @@ export function RunDetailColumn({
             TUI isn't replayed from scratch on tab return — replaying the raw
             stream re-executes every clear-screen redraw and collapses scrollback
             to the last frame. */}
-        {!isVerify && <div hidden={tab !== 'agent'} className="cl-heal-tab h-full min-h-0">
-          {/* One flex column, not a banner beside a `h-full` block: the pane's
-              wrapper clips at its own height, so a `h-full` agent view under a
-              banner overflowed by exactly the banner's height and cut that much
-              off the bottom of the transcript. */}
-          {settledWithoutRepair ? (
-            // A run that finished without one repair cycle has no transcript to
-            // read: answer at once, in the same padded pane — surface, inset
-            // and vertical position — as the Changes and Journal empty states,
-            // instead of a session read that can only come back empty.
-            <RunPane padded>
-              <EmptyState compact testId="heal-empty" reason={healCopy.reason} title={healCopy.title} />
-            </RunPane>
-          ) : (
-          <RunPane scroll={false}>
-            <div className="cl-heal-stack">
-              {m.healMode === 'manual' && view.actions.cancelHeal.enabled && m.signalPaths && (
-                <ManualHealBanner
-                  runId={m.runId}
-                  signalPaths={m.signalPaths}
-                  primaryAgent={reviewAvailable ? null : m.healAgent}
-                  cycle={m.healCycles}
-                  summary={m.bootFailure || m.serviceFailure ? undefined : detail.summary}
-                />
-              )}
-              <div className="cl-heal-output">
-              {m.healMode === 'external' ? (
-                // External heal: there is no local PTY to attach. The agent
-                // transcript lives in the user's Claude / Codex window once a
-                // client claims the run; before that, show the parked state.
-                <ExternalHealPanel
-                  runId={m.runId}
-                  runStatus={m.status}
-                  session={m.externalHealSession}
-                />
-              ) : showAgentSession ? (
-                <AgentSessionView
-                  source={{ kind: 'run', runId: m.runId, live: !isTerminalRunStatus(m.status) }}
-                  empty={healCopy}
-                />
-              ) : (
-                <PaneTerminal
-                  key={`${m.runId}:agent:${agentPaneRestartKey}`}
-                  runId={m.runId}
-                  paneId="agent"
-                  onExit={handleAgentPaneExit}
-                  emptyState={{ idle: EMPTY_COPY.paneAgentIdle, missing: EMPTY_COPY.paneAgentMissing }}
-                />
-              )}
-              </div>
-            </div>
-            {/* Retest lives as a per-row icon in RunsColumn now (see
-                RetestIconButton). The footer-bar variant that used to sit here
-                duplicated that affordance. */}
-          </RunPane>
-          )}
-        </div>}
+        {!isVerify && !isBootRun && (
+          <div hidden={tab !== 'agent'} className="cl-heal-tab h-full min-h-0">
+            {m.healMode === 'external' ? (
+              <ExternalHealPanel runId={m.runId} runStatus={m.status} session={m.externalHealSession} />
+            ) : (
+              <RunPane heading="Agent session" scroll={settledWithoutRepair}>
+                {settledWithoutRepair ? (
+                  <EmptyState compact testId="heal-empty" reason={healCopy.reason} title={healCopy.title} />
+                ) : (
+                  <div className="cl-heal-stack scrollbar-thin">
+                    {m.healMode === 'manual' && view.actions.cancelHeal.enabled && m.signalPaths && (
+                      <ManualHealBanner
+                        runId={m.runId}
+                        signalPaths={m.signalPaths}
+                        primaryAgent={reviewAvailable ? null : m.healAgent}
+                        cycle={m.healCycles}
+                        summary={m.bootFailure || m.serviceFailure ? undefined : detail.summary}
+                      />
+                    )}
+                    <div className="cl-heal-output rounded-md">
+                      {showAgentSession ? (
+                        <AgentSessionView
+                          source={{ kind: 'run', runId: m.runId, live: !isTerminalRunStatus(m.status) }}
+                          empty={healCopy}
+                        />
+                      ) : (
+                        <PaneTerminal
+                          key={`${m.runId}:agent:${agentPaneRestartKey}`}
+                          runId={m.runId}
+                          paneId="agent"
+                          onExit={handleAgentPaneExit}
+                          emptyState={{ idle: EMPTY_COPY.paneAgentIdle, missing: EMPTY_COPY.paneAgentMissing }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </RunPane>
+            )}
+          </div>
+        )}
       </div>
       {/* Mounted here, not in the Overview tab, so switching tabs can't strand
           an open dialog's route. */}

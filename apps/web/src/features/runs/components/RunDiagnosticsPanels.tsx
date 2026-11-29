@@ -9,7 +9,7 @@ import { formatSummaryTestName, isPlaywrightLifecyclePhase } from './RunPlayback
 
 export function VerificationDiagnosticsPanel({ diagnostics }: { diagnostics: VerificationDiagnostics }) {
   return (
-    <div className="border-b p-3 text-xs" style={{ borderColor: 'var(--border-default)', background: 'var(--bg-base)' }}>
+    <div className="text-xs">
       <div className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-warning">
         {diagnostics.summary} Verify does not edit code or start a heal cycle.
       </div>

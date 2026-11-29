@@ -97,7 +97,7 @@ export function useExternalClientAction({ clientKind, sessionUrl }: {
 
 interface ExternalAgentCardProps {
   clientKind: ExternalClientKind
-  eyebrow: string
+  eyebrow?: string
   headline: string
   // Optional secondary line under the headline (e.g. conversation name).
   subtitle?: string
@@ -163,9 +163,9 @@ export function ExternalAgentCard({
       <div className="cl-card-head" style={{ gap: 10, paddingBlock: 10 }}>
         <BrandMark clientKind={clientKind} tint={clientTint(clientKind)} />
         <div className="min-w-0 flex-1">
-          <div className="cl-rubric truncate">{eyebrow}</div>
+          {eyebrow && <div className="cl-rubric truncate">{eyebrow}</div>}
           <h2
-            className="m-0 mt-0.5 truncate text-[13px] font-semibold"
+            className={`m-0 truncate text-[13px] font-semibold${eyebrow ? ' mt-0.5' : ''}`}
             style={{ color: 'var(--text-primary)', lineHeight: 1.25 }}
           >
             {headline}

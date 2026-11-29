@@ -4,14 +4,17 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunDetail } from '@shared/run-detail'
+import type { RunLocation } from '@/shared/lib/workspace-view-state'
 import { evidenceKnownTests, stampedEvidenceLifecycleEvents, stampedEvidencePlaybackEvents } from '@shared/__fixtures__/run-evidence'
 import { RunDetailColumn } from './RunDetailColumn'
 
 const paneTerminals = vi.hoisted(() => ({ props: [] as Array<{ paneId?: string }>, mounts: [] as string[] }))
 
-vi.mock('../state/RunsContext', () => ({ useRun: vi.fn() }))
+vi.mock('../state/RunsContext', () => ({ useRun: vi.fn(), useRuns: () => ({ connection: 'connected' }) }))
 vi.mock(import('@/shared/api/runs'), async (importOriginal) => ({
   ...(await importOriginal()),
+  getRunAudit: vi.fn(async () => ({ entries: [] })),
+  getRunHistory: vi.fn(async () => []),
   listJournal: vi.fn(async () => []),
   getRunCycleReview: vi.fn(async () => ({ iteration: 1, source: 'patch' as const, patchPath: '/p', truncated: false, healMode: 'service' as const, files: [] })),
   getRunServiceExcerpts: vi.fn(async (_runId: string, { execution }: { execution: number }) => ({
@@ -80,6 +83,16 @@ function click(label: string): void {
   act(() => target!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
 }
 
+const servicePicker = () => container.querySelector<HTMLSelectElement>('select[aria-label="Select a service"]')
+
+function pickService(value: string) {
+  const picker = servicePicker()!
+  act(() => {
+    picker.value = value
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
 // The test dialog and the Changes dialog are portalled to the body.
 const dialog = () => document.body.querySelector('[data-testid="test-result-dialog"]')
 const pressedEntry = () => document.body.querySelector('[data-testid="timeline-entry"][aria-pressed="true"]')?.textContent
@@ -106,6 +119,12 @@ function detailOf(executionType: 'run' | 'verify' | 'boot' = 'run', runId = 'run
   }
 }
 
+function withServices(runId = 'run-1'): RunDetail {
+  const detail = detailOf('run', runId)
+  const service = (name: string, safeName: string) => ({ name, safeName, command: 'npm start', cwd: `/repos/${safeName}`, logPath: `/logs/svc-${safeName}.log` })
+  return { ...detail, manifest: { ...detail.manifest, services: [service('API', 'api'), service('Web', 'web')] } }
+}
+
 describe('run detail tabs', () => {
   it('orders an ordinary run Overview → Run Logs → Services → Heal Agent → Results & Fixes, opening on Overview', async () => {
     await show(detailOf())
@@ -124,6 +143,43 @@ describe('run detail tabs', () => {
     expect(container.querySelector('[data-testid="run-changes-button"]')).toBeNull()
     await show(detailOf('boot', 'boot-1'))
     expect(tabs()).toEqual(['Overview', 'Run Logs', 'Services'])
+  })
+
+  it('shows a shared view heading in each of the five tabs', async () => {
+    await show(withServices())
+    for (const [tab, title] of [
+      ['Overview', 'At a glance'],
+      ['Run Logs', 'Activity timeline'],
+      ['Services', 'Service output'],
+      ['Heal Agent', 'Agent session'],
+      ['Results & Fixes', 'Run evidence'],
+    ]) {
+      click(tab)
+      const visible = [...container.querySelectorAll('header h2')].filter((heading) => !heading.closest('[hidden]'))
+      expect(visible.map((heading) => heading.textContent)).toEqual([title])
+    }
+  })
+
+  it('shows a single service as text and updates the open Services tab as its manifest changes', async () => {
+    const run = withServices()
+    const [api, web] = run.manifest.services
+    const repoBranches = [{ name: 'API', path: api.cwd, branch: 'main', detached: false, dirty: false }]
+    const initial = { ...run, manifest: { ...run.manifest, repoBranches, services: [api] } }
+    const reports: RunLocation[] = []
+    const onLocationChange = (location: RunLocation) => reports.push(location)
+    await show(initial, { onLocationChange })
+    click('Services')
+    const heading = [...container.querySelectorAll('header')].find((header) => header.querySelector('h2')?.textContent === 'Service output')
+    expect(heading?.textContent).toBe('Service outputAPI · main')
+    expect(servicePicker()).toBeNull()
+    expect(paneTerminals.props.at(-1)?.paneId).toBe('service:api')
+
+    await show({ ...initial, manifest: { ...initial.manifest, services: [{ ...web, status: 'ready' }, api] } }, { onLocationChange })
+    expect(servicePicker()?.closest('header')).toBe(heading)
+    expect([...servicePicker()!.options].map((option) => option.text)).toEqual(['Web · ready', 'API · main'])
+    pickService('api')
+    expect(reports.at(-1)).toEqual({ tab: 'services', service: 'api' })
+    expect(paneTerminals.props.at(-1)?.paneId).toBe('service:api')
   })
 
   it('opens a focused test’s dialog on its latest run', async () => {
@@ -202,11 +258,6 @@ describe('run detail tabs', () => {
 })
 
 describe('a full service log link', () => {
-  const withServices = (): RunDetail => {
-    const detail = detailOf()
-    const service = (name: string, safeName: string) => ({ name, safeName, command: 'npm start', cwd: '/repo', logPath: `/logs/svc-${safeName}.log` })
-    return { ...detail, manifest: { ...detail.manifest, services: [service('API', 'api'), service('Web', 'web')] } }
-  }
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   const inspector = () => container.querySelector('[data-testid="service-log-inspector"]')
 
@@ -252,13 +303,11 @@ describe('a full service log link', () => {
     await settle()
     await openLink()
     expect(inspector()).toBeTruthy()
-    const apiTab = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('API'))!
-    act(() => apiTab.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    pickService('api')
     expect(inspector()).toBeNull()
     expect(paneTerminals.props.at(-1)?.paneId).toBe('service:api')
     // Back on Web, the link was consumed: the live terminal, not the span.
-    const webTab = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Web') && !b.textContent.includes('Results'))!
-    act(() => webTab.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    pickService('web')
     expect(inspector()).toBeNull()
 
     click('Results & Fixes')
@@ -272,11 +321,6 @@ describe('a full service log link', () => {
 })
 
 describe('a routed place inside the run', () => {
-  const withServices = (runId = 'run-1'): RunDetail => {
-    const detail = detailOf('run', runId)
-    const service = (name: string, safeName: string) => ({ name, safeName, command: 'npm start', cwd: '/repo', logPath: `/logs/svc-${safeName}.log` })
-    return { ...detail, manifest: { ...detail.manifest, services: [service('API', 'api'), service('Web', 'web')] } }
-  }
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   const journal = [
     { iteration: 1, timestamp: '2026-10-08T10:04:30.000Z', feature: 'storefront', run: 'r', outcome: 'partial', hypothesis: null, cycle: 1, inputExecution: 1, failingTests: ['test-case-applies-the-discount'], body: '\n- hypothesis: rounding\n' },
@@ -334,6 +378,7 @@ describe('a routed place inside the run', () => {
     const reports: unknown[] = []
     await show(withServices(), { location: { tab: 'services', service: 'web', log }, onLocationChange: (l) => reports.push(l) })
     await settle()
+    expect(servicePicker()?.value).toBe('web')
     expect(container.querySelector('[data-testid="service-log-anchor"]')?.textContent)
       .toBe('Web · execution 2 · lines 120–124 highlighted · chosen by position among spans that share this test’s name')
     expect(reports.at(-1)).toEqual({ tab: 'services', service: 'web', log })
