@@ -446,16 +446,40 @@
   background: var(--diagram-paper); color: var(--diagram-text);
   font: 450 12px/1.45 var(--font-sans); text-align: left; overflow-wrap: anywhere;
 }
-.reader-chart .flow-inputs { margin: 8px; padding: 7px 12px; border: 1px solid var(--border-default); border-radius: var(--radius-md); }
-.flow-inputs summary { cursor: pointer; font-weight: 600; }
-.flow-inputs summary span { margin-left: 4px; color: var(--text-secondary); font-weight: 400; }
-.flow-inputs dl { margin: 6px 0 2px; }
-.flow-inputs dl > div { display: grid; grid-template-columns: minmax(64px, 1fr) 2.4fr; gap: 10px; padding: 3px 0; }
-.flow-inputs dd { margin: 0; }
-.flow-inputs dd > small { display: block; }
-.flow-inputs small { color: var(--text-secondary); font-size: 11px; font-weight: 400; }
-.flow-inputs code { white-space: pre-wrap; font-family: var(--font-mono); }
-.flow-inputs dt { color: var(--diagram-link); }
+.reader-chart .flow-inputs {
+  --input-rule: color-mix(in srgb, var(--diagram-text) 16%, var(--diagram-paper));
+  width: calc(100% - 16px); max-width: 36rem; box-sizing: border-box; margin: 8px auto;
+  border: 1px solid var(--input-rule); border-radius: var(--radius-lg);
+}
+.flow-inputs summary {
+  display: flex; align-items: center; gap: 7px; padding: 7px 11px;
+  border-radius: inherit; cursor: pointer; list-style: none; color: var(--text-primary); font-weight: 600;
+  background: color-mix(in srgb, var(--diagram-text) 5%, var(--diagram-paper));
+}
+.flow-inputs summary::-webkit-details-marker { display: none; }
+.flow-inputs summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.flow-inputs summary::after {
+  content: ''; width: 6px; height: 6px; margin-inline: auto 2px;
+  border: solid var(--diagram-text); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
+.flow-inputs[open] summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.flow-inputs[open] summary::after { transform: translateY(-2px) rotate(45deg); }
+.flow-inputs summary span {
+  padding: 1px 5px; border-radius: var(--radius-sm); font: 500 10px/1.35 var(--font-mono);
+  color: var(--diagram-text); background: color-mix(in srgb, var(--diagram-text) 10%, var(--diagram-paper));
+}
+.flow-inputs table { width: calc(100% - 22px); margin: 0 11px 4px; border-collapse: collapse; table-layout: fixed; }
+.flow-inputs :is(th,td) { text-align: start; vertical-align: top; }
+.flow-inputs thead th { padding: 6px 0 4px; font: 550 11px/1.35 var(--font-sans); color: var(--text-secondary); }
+.flow-inputs thead th:first-child:not(:only-child) { width: 34%; }
+.flow-inputs tbody :is(th,td) { padding-block: 5px; border-top: 1px solid var(--input-rule); }
+.flow-inputs tr > :first-child:not(:only-child) { padding-inline-end: 10px; }
+.flow-inputs code { font-family: var(--font-mono); white-space: pre-wrap; }
+.flow-inputs tbody th { color: var(--diagram-link); font-size: 12px; font-weight: 550; }
+.flow-inputs td { color: var(--diagram-label); font-size: 12px; }
+.flow-inputs small { display: block; color: var(--text-secondary); font: 400 10.5px/1.4 var(--font-mono); }
+.flow-inputs p { border-top: 1px solid var(--input-rule); margin: 0; padding: 6px 11px; }
+.flow-inputs p code { display: block; }
 .reader-chart [data-values] .diagram-label { text-decoration: underline dotted var(--diagram-link); text-underline-offset: 3px; }
 .reader-chart .flow-value-details { min-height: 0; flex: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
 .flow-value-details header { display: flex; align-items: center; gap: 10px; padding: 6px 10px; }

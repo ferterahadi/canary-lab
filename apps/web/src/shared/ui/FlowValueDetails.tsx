@@ -1,19 +1,29 @@
 import type { ReaderParameter, ReaderValueTable } from '@shared/readable-tests/types'
 
 export function FlowInputs({ parameters, args }: { parameters: ReaderParameter[]; args?: string[] }) {
-  const spread = args?.findIndex(arg => arg.startsWith('...')) ?? -1
-  const positional = args && spread === -1
+  const spread = args?.some(arg => arg.startsWith('...'))
+  const positional = args !== undefined && !spread
   const extra = positional && !parameters.some(p => p.rest) ? args.slice(parameters.length) : []
+  const hasDefaults = parameters.some(parameter => parameter.defaultValue !== undefined)
   return <details className="flow-inputs" open>
-    <summary>Inputs <span>{parameters.length}{args && ' · This call'}</span></summary>
-    <dl>{parameters.map((parameter, index) => {
-      const { name, type, defaultValue, rest, optional } = parameter
-      const supplied = positional && (rest ? '[' + args.slice(index).join(', ') + ']' : args[index])
-      return <div key={index}><dt><code>{rest && '...'}{name}{optional && '?'}{type && <small> · {type}</small>}</code></dt>
-        <dd>{supplied ? <code>{supplied}</code> : positional ? defaultValue !== undefined ? 'Uses default' : 'Omitted' : null}
-          {defaultValue !== undefined && <small>Default <code>{defaultValue}</code></small>}</dd></div>
-    })}</dl>
-    {spread >= 0 && <p>Call arguments <code>{args?.join(', ')}</code></p>}
+    <summary>{args ? 'Call inputs' : 'Function inputs'} <span>{parameters.length}</span></summary>
+    <table aria-label="Function parameters">
+      <thead><tr><th scope="col">Parameter</th>
+        {positional ? <th scope="col">Passed expression</th> : hasDefaults && <th scope="col">Default</th>}
+      </tr></thead>
+      <tbody>{parameters.map(({ name, type, defaultValue, rest, optional }, index) => {
+        const supplied = positional ? (rest ? '[' + args.slice(index).join(', ') + ']' : args[index]) : undefined
+        return <tr key={index}>
+          <th scope="row"><code>{rest && '...'}{name}{optional && '?'}</code>{type && <small>{type}</small>}</th>
+          {positional ? <td>
+            {supplied !== undefined && <code>{supplied}</code>}
+            {defaultValue !== undefined && <small>Default <code>{defaultValue}</code></small>}
+            {supplied === undefined && defaultValue === undefined && <small>Omitted</small>}
+          </td> : hasDefaults && <td>{defaultValue !== undefined && <code>{defaultValue}</code>}</td>}
+        </tr>
+      })}</tbody>
+    </table>
+    {spread && <p>Call arguments <code>{args?.join(', ')}</code></p>}
     {extra.length > 0 && <p>Additional arguments <code>{extra.join(', ')}</code></p>}
   </details>
 }

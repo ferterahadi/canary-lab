@@ -28,14 +28,23 @@ test('prepare a directory', () => { prepare(folder) })`
     const caller = button('[data-helper=true] .cl-flow-node').dataset.box
     await click(button('[data-helper=true] .cl-flow-node'))
     const helper = labels()
-    expect(reader().querySelector('.flow-inputs')?.textContent).toContain('root · stringfolder')
-    expect(reader().querySelector('.flow-inputs')?.textContent).toContain("Default 'text'")
+    function checkInputs() {
+      const inputs = reader().querySelector('.flow-inputs')!
+      expect(inputs.querySelector('summary')?.textContent).toContain('Call inputs')
+      const [rootRow, formatRow] = inputs.querySelectorAll('tbody tr')
+      expect(rootRow.querySelector('th code')?.textContent).toBe('root')
+      expect(rootRow.querySelector('th small')?.textContent).toBe('string')
+      expect(rootRow.querySelector('td')?.textContent).toBe('folder')
+      expect(formatRow.querySelector('td')?.textContent).toBe("Default 'text'")
+    }
+    checkInputs()
     expect(helper).toContain('Create the directory and any missing parents')
     const paths = [...reader().querySelectorAll('.cl-flow-edge text')].map(el => el.textContent)
     expect(paths.some(label => label?.includes('catch'))).toBe(true)
     expect(paths.some(label => label?.includes('finally'))).toBe(true)
     await click(button('.location-action'))
     expect(reader().classList.contains('full')).toBe(true)
+    checkInputs()
     expect(labels()).toEqual(helper)
     await click(button('[aria-label="Back to caller"]'))
     expect(button('[aria-current="location"]').dataset.box).toBe(caller)
