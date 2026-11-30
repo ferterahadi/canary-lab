@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type Ref } from 'react'
 import { REVIEW_FILE_SCOPE, reviewCaseKey } from '@shared/test-review'
+import type { ReaderCall } from '@shared/readable-tests/types'
 import type { AlignedReview, TestViewSelection, TestViewSide, TestViewSideLabels } from '@shared/test-view/render-model'
 import { changeLabels } from './test-reader-model'
 import { combinedFlow, flowEdgeKey, otherSide, reviewReader } from './comparison-flow-model'
@@ -158,7 +159,12 @@ export function ComparedFlowReader({
       )
     } else update({ box: id, line: step.source.startLine })
   }
-  const graphReader = { stepByBox: model.stepByBox, hints: model.hints, openSource: (id: string) => pick(id, true) }
+  const graphReader = { stepByBox: model.stepByBox, hints: model.hints, openSource: (id: string) => pick(id, true),
+    openCall(call: ReaderCall, id: string) {
+      remember(id)
+      update({ section: call.target, box: undefined, line: undefined, column: undefined }, sources.get(id)?.side)
+    },
+  }
   const comparison = useMemo(
     () => ({
       captions: new Map(

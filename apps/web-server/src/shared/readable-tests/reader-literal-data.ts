@@ -19,11 +19,11 @@ function displayValue(node: ts.Expression, checker: ts.TypeChecker) {
   return preview(node)
 }
 
-function pairNames(statement: ts.VariableStatement, binding: ts.Identifier) {
+function pairNames(statement: ts.VariableStatement, binding: ts.Identifier, checker: ts.TypeChecker) {
   const parent = statement.parent
   if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) return
   const loop = parent.statements[parent.statements.indexOf(statement) + 1]
-  if (!loop || !ts.isForOfStatement(loop) || !ts.isIdentifier(loop.expression) || loop.expression.text !== binding.text
+  if (!loop || !ts.isForOfStatement(loop) || !ts.isIdentifier(loop.expression) || checker.getSymbolAtLocation(loop.expression) !== checker.getSymbolAtLocation(binding)
     || !ts.isVariableDeclarationList(loop.initializer)) return
   const names = loop.initializer.declarations[0]?.name
   if (!names || !ts.isArrayBindingPattern(names) || names.elements.length !== 2) return
@@ -42,11 +42,7 @@ function caseValue(expr: ts.Expression): string {
   if (ts.isObjectLiteralExpression(expr) && expr.properties.length <= 4) {
     const fields = expr.properties.filter(ts.isPropertyAssignment)
     if (fields.length !== expr.properties.length) return preview(expr)
-    const tag = fields.find(p => p.name.getText() === 'type' && ts.isStringLiteralLike(p.initializer))
-    if (tag && ts.isStringLiteralLike(tag.initializer)) {
-      const values = fields.filter(p => p !== tag).map(p => p.name.getText() + ' = ' + caseValue(p.initializer))
-      return tag.initializer.text + (values.length ? ' (' + values.join(', ') + ')' : '')
-    }
+    return '{' + fields.map(field => field.name.getText() + ' = ' + caseValue(field.initializer)).join(', ') + '}'
   }
   return preview(expr)
 }
@@ -61,7 +57,7 @@ function arrayTable(statement: ts.VariableStatement, name: ts.Identifier, array:
   const pairs = entries.filter(ts.isArrayLiteralExpression)
   const total = entries.length
   if (pairs.length && pairs.length === total && pairs.every(p => p.elements.length === 2 && p.elements.every(e => !ts.isSpreadElement(e) && !ts.isOmittedExpression(e)))) {
-    const names = pairNames(statement, name)
+    const names = pairNames(statement, name, checker)
     const base = baseName(pairs[0].elements[0])
     const sharedBase = base && pairs.every(p => baseName(p.elements[0]) === base) ? base : undefined
     const rows = pairs.slice(0, rowLimit).map((p): [string, string] => {
@@ -70,8 +66,7 @@ function arrayTable(statement: ts.VariableStatement, name: ts.Identifier, array:
       return [overrides ? overrides.map(prop => ts.isPropertyAssignment(prop)
         ? prop.name.getText() + ' = ' + caseValue(prop.initializer) : preview(prop)).join(', ') || 'No overrides' : preview(input), displayValue(value, checker)]
     })
-    const caption = names && sharedBase && names[1] === 'message' ? 'Pair ' + total + ' ' + names[0] + ' variations with messages'
-      : names ? 'Prepare ' + total + ' cases pairing ' + names[0] + ' with ' + names[1]
+    const caption = names ? 'Prepare ' + total + ' cases pairing ' + names[0] + ' with ' + names[1]
       : 'Prepare ' + total + ' pairs for ' + name.text
     return { caption, total, columns: [sharedBase ? 'Changes from ' + sharedBase : names?.[0] ?? 'First value', names?.[1] ?? 'Second value'], rows }
   }
@@ -85,17 +80,16 @@ function returnedObject(object: ts.ObjectLiteralExpression): ReaderValueTable | 
     ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
   if (properties.length < 2 || properties.length !== object.properties.length) return
   const rows = properties.slice(0, rowLimit).map((p): [string, string] => [p.name.getText(), ts.isPropertyAssignment(p) ? preview(p.initializer) : p.name.getText()])
-  const category = properties.find(p => ts.isPropertyAssignment(p) && p.name.getText() === 'category')
-  const components = properties.find(p => ts.isPropertyAssignment(p) && p.name.getText() === 'components')
+  const assignments = properties.filter(ts.isPropertyAssignment)
+  const tags = assignments.filter(field => ts.isStringLiteralLike(field.initializer))
+  const lists = assignments.filter(field => ts.isArrayLiteralExpression(field.initializer))
   let caption = 'Return an object with ' + properties.length + ' fields'
-  if (category && ts.isPropertyAssignment(category) && ts.isStringLiteralLike(category.initializer)
-    && components && ts.isPropertyAssignment(components) && ts.isArrayLiteralExpression(components.initializer)) {
-    const items = components.initializer.elements
-    const single = items.length === 1 && ts.isObjectLiteralExpression(items[0]) ? items[0] : undefined
-    const type = single?.properties.find(p => ts.isPropertyAssignment(p) && p.name.getText() === 'type')
-    if (type && ts.isPropertyAssignment(type) && ts.isStringLiteralLike(type.initializer)
-      && single?.properties.every(p => ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)))
-      caption = 'Return category ' + category.initializer.text + ' with one ' + type.initializer.text + ' component'
+  const items = lists.length === 1 && ts.isArrayLiteralExpression(lists[0].initializer) ? lists[0].initializer.elements : undefined
+  const item = items?.length === 1 && ts.isObjectLiteralExpression(items[0]) ? items[0] : undefined
+  const fields = item?.properties.filter(ts.isPropertyAssignment).filter(field => ts.isStringLiteralLike(field.initializer))
+  if (tags.length === 1 && item && fields?.length === 1 && item.properties.every(p => ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))) {
+    caption = 'Return ' + tags[0].name.getText() + ' ' + preview(tags[0].initializer) + ' with one item in '
+      + lists[0].name.getText() + ' (' + fields[0].name.getText() + ' ' + preview(fields[0].initializer) + ')'
   } else if (properties.length < 4 && object.getWidth() < 100) return
   return { caption, columns: ['Returned field', 'Value expression'], total: properties.length, rows }
 }

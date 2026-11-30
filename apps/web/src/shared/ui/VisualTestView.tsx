@@ -1,6 +1,6 @@
 import { observedBranches, type FlowVisit } from '@shared/test-view/flow-execution'
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { ReadableSource, ReadableTest, ReaderValueTable, ReaderParameter } from '@shared/readable-tests/types'
+import type { ReadableSource, ReadableTest, ReaderCall, ReaderParameter, ReaderArguments } from '@shared/readable-tests/types'
 import { shortSourceLocation } from '@shared/lib/source-location'
 import type { ReadableSourceSelection } from '@/shared/ui/ReadableTestView'
 import { layoutTestFlow, type FlowSection } from '@shared/test-view/flow-layout'
@@ -12,7 +12,7 @@ import { diagramLayout, softLine } from '@shared/test-view/slim-flow'
 import type { FlowEdge } from '@shared/test-view/flow-graph'
 import { FlowInputs, FlowValueDetails } from './FlowValueDetails'
 import { definitionFor, changeLabels } from './test-reader-model'
-import type { StepChange } from './test-reader-model'
+import type { ReaderStep } from './test-reader-model'
 import {FlowLabel} from './FlowLabel'
 
 /** Notes in the reader model are the contiguous source comments immediately before this step. */
@@ -25,14 +25,15 @@ function FlowSourcePreview({ source, note }: { source: ReadableSource; note?: st
 
 interface ChartProps {
   parameters?: ReaderParameter[]
-  callArguments?: string[]
+  callSite?: ReaderArguments
+  recordedTitle?: string
   sidebar?: boolean
   lineHighlight?: { box: string; kind: 'running' | 'failed' }
   changedLine?: (line: number) => boolean
   comparison?: { captions: ReadonlyMap<string,string>; edgeSide: (edge: Pick<FlowEdge,'from'|'to'|'label'|'kind'>) => string | undefined }
   visits?: Map<string, FlowVisit>
   section: FlowSection
-  reader?: { hints: ReadonlyMap<string, string>; stepByBox: ReadonlyMap<string, {helper?: string; change?: StepChange; values?: ReaderValueTable}>; openSource: (id: string) => void }
+  reader?: { hints: ReadonlyMap<string, string>; stepByBox: ReadonlyMap<string, ReaderStep>; openSource: (id: string) => void; openCall: (call: ReaderCall, box: string) => void }
   checks: ReadonlyMap<number, number>
   active?: string
   selected?: string
@@ -47,7 +48,7 @@ interface ChartProps {
   onHelper: (id: string, box?: string) => void
 }
 
-function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine, section, reader, comparison, visits, checks, active, selected, following, collapsed, onFold, onInspect, fit, onFit, viewport, onSelect, onHelper }: ChartProps) {
+function Chart({ parameters, callSite, recordedTitle, sidebar, lineHighlight, changedLine, section, reader, comparison, visits, checks, active, selected, following, collapsed, onFold, onInspect, fit, onFit, viewport, onSelect, onHelper }: ChartProps) {
   const fold = useMemo(() => foldedTopology(section, collapsed), [section, collapsed])
   const [contentHeights, setContentHeights] = useState<ReadonlyMap<string, number>>()
   const chart = useMemo<ReturnType<typeof diagramLayout>>(() => comparison ? layoutTestFlow(section.nodes, fold.topology, comparison.captions, false, contentHeights) : reader ? diagramLayout(section.nodes, fold.topology, sidebar, contentHeights) : layoutTestFlow(section.nodes, fold.topology), [section, fold, reader, comparison, sidebar, contentHeights])
@@ -73,7 +74,7 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
         if (!button.offsetWidth) continue
         const style = getComputedStyle(button)
         const parts = [...button.children].filter((el): el is HTMLElement =>
-          el instanceof HTMLElement && !el.matches('.flow-step-mark,.selection-caption'))
+          el instanceof HTMLElement && !el.matches('.flow-step-mark,.selection-caption,.flow-box-action'))
         const height = parts.reduce((sum, el) => sum + el.offsetHeight, 0)
           + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
           + Math.max(0, parts.length - 1) * (parseFloat(style.rowGap) || 0)
@@ -124,14 +125,15 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
   return <>{activeBoxes.length > 1 && <p>Running step has no unique box in this view.</p>}<div className="cl-flow-size">
     <button type="button" aria-pressed={fit} onClick={() => onFit(!fit)}>{fit ? 'Actual size' : 'Fit to width'}</button>
   </div><div ref={sheet} onScroll={remember} onFocusCapture={() => { if (following && active) onInspect() }} className="cl-flow-sheet" data-compact={chart.compact || undefined} role="group" aria-label={section.label}>
-    {parameters && parameters.length > 0 && <FlowInputs key={section.id} parameters={parameters} args={callArguments} />}
+    {parameters && parameters.length > 0 && <FlowInputs key={section.id} parameters={parameters} args={callSite?.arguments} hints={callSite?.argumentHints} recordedTitle={recordedTitle} />}
     <svg viewBox={`0 0 ${chart.width} ${chart.height}`} width={chart.width} height={chart.height}
       style={{ maxWidth: fit || sidebar ? '100%' : 'none' }} aria-label={section.label + ' flowchart'}>
       <defs><marker id={marker} viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto-start-reverse">
         <path d="M1.5 1.5 L6.5 4 L1.5 6.5" className="flow-arrowhead" fill="none" stroke="var(--text-secondary)" />
       </marker></defs>
-      {chart.rail && <g className="flow-error-rail" aria-label="Error paths converge at End (error)">
-        <text x={chart.rail.labelX} y={chart.rail.top - 14} textAnchor="start">On error</text>
+      {chart.rail && <g className="flow-error-rail" aria-label="Possible uncaught exceptions">
+        <title>If a step throws, the exception leaves this test or helper.</title>
+        <text x={chart.rail.labelX} y={chart.rail.top - 14} textAnchor="start">If thrown</text>
         <path d={`M${chart.rail.x} ${chart.rail.top} V${chart.rail.end}`} markerEnd={`url(#${marker})`} />
       </g>}
       {chart.edges.map((e, i) => {
@@ -141,7 +143,7 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
         return <g key={i} className="cl-flow-edge" data-revision={comparison?.edgeSide(e)} data-from={e.from} data-to={e.to} data-error={e.label.toLowerCase() === 'error' || undefined} data-observed={observed || undefined}>
           {observed && <title>{e.label} branch observed in this attempt</title>}
           {e.junction ? <>
-            <title>{e.label} → End (error)</title>
+            <title>If this step throws, the exception leaves this test or helper.</title>
             <polyline points={e.points.map(p => p.x + ',' + p.y).join(' ')} />
             <circle cx={e.junction.x} cy={e.junction.y} r="1.8" />
           </> : !reader ? <polyline points={e.points.map(p => p.x + ',' + p.y).join(' ')} markerEnd={`url(#${marker})`} /> : <path d={softLine(e.points)} markerEnd={`url(#${marker})`} />}
@@ -163,7 +165,9 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
         const mark = sidebar && box.shape === 'decision' ? 'decision' : box.shape === 'check' ? 'check' : step?.helper ? 'helper' : box.shape === 'action' ? 'action' : null
         const note = reader?.hints.get(box.id)
         const tooltip = source ? shortSourceLocation(`${source.file}:${source.startLine}`) : 'No single source line for this boundary'
-        const location = node ? tooltip : (box.id === 'start' ? 'First statement · ' : 'Boundary · ') + tooltip
+        const location = box.id === 'error-end' ? 'An uncaught exception leaves this test or helper here.' :
+          node ? tooltip : (box.id === 'start' ? 'First statement · ' : 'Boundary · ') + tooltip
+        const NodeBody = step?.nestedCalls?.length ? 'div' : 'button'
         const hint = step?.values ? 'Select to inspect the values' : undefined
         return <g key={box.id} transform={`translate(${box.x - w / 2},${box.y - h / 2})`}
           className="cl-flow-shape" data-changed={source && changedLine?.(source.startLine) || undefined} data-diff={step?.change?.kind} data-values={step?.values ? true : undefined} data-helper={step?.helper ? true : undefined} data-shape={box.shape} data-error-end={box.id === 'error-end' || undefined} data-selected={selected === box.id || undefined} data-observation={state} data-lit={isActive} data-checked={checked}>
@@ -174,13 +178,15 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
           <foreignObject width={w} height={h}>
             <Tooltip label={[location, box.reason, hint].filter(Boolean).join('\n')}
               body={source?.snippet ? <FlowSourcePreview source={source} note={note} /> : undefined}>
-              <button type="button" className="cl-flow-node" data-box={box.id} aria-expanded={step?.values ? selected === box.id && dismissed !== selected : undefined} aria-current={selected === box.id ? 'location' : undefined} aria-disabled={!source || undefined} data-running={isActive} data-source={source && `${source.file}:${source.startLine}`}
-                ref={selected === box.id ? focus : undefined}
+              <NodeBody type={NodeBody === 'button' ? 'button' : undefined} className="cl-flow-node" data-box={box.id} aria-expanded={step?.values ? selected === box.id && dismissed !== selected : undefined} aria-current={selected === box.id ? 'location' : undefined} aria-disabled={!source || undefined} data-running={isActive} data-source={source && `${source.file}:${source.startLine}`}
+                ref={(el: HTMLButtonElement | HTMLDivElement | null) => { if (selected === box.id) focus.current = el instanceof HTMLButtonElement ? el : el?.querySelector('button') ?? null }}
                 onClick={event => { remember()
                   if (reader && (event.metaKey || event.ctrlKey) && source) { reader.openSource(box.id); return }
                   if (step?.values) setDismissed(undefined)
                   if (step?.helper) { onHelper(step.helper, box.id); return }
                   const target = node ?? box.context; if (target) onSelect({ id: target.id, source: target.source }, box.id) }}>
+                {NodeBody === 'div' && <button type="button" className="flow-box-action" aria-label={box.label}
+                  aria-expanded={step?.values ? selected === box.id && dismissed !== selected : undefined} />}
                 {chart.compact && mark && <i className="flow-step-mark" data-mark={mark} aria-hidden="true">
                   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
                     {mark === 'decision' ? <path d="m8 2 6 6-6 6-6-6Z"/> : mark === 'check' ? <path d="m3.2 8.1 3.1 3.1 6.5-7"/> : mark === 'helper' ?
@@ -189,8 +195,10 @@ function Chart({ parameters, callArguments, sidebar, lineHighlight, changedLine,
                   </svg>
                 </i>}
                 {step?.change && <span className="reader-change" data-diff={step.change.kind}>{changeLabels[step.change.kind]}</span>}
-                <span className="diagram-label">{!chart.compact && box.shape === 'check' && <small aria-hidden="true">✓ </small>}{step ? <FlowLabel label={box.label}/> : box.label}</span>{step?.change?.detail && <span className="flow-change-detail" title={step.change.detail}>{step.change.detail}</span>}{badge && <b className={badge === 'Selected' ? 'selection-caption' : undefined}>{badge}</b>}
-              </button>
+                <span className="diagram-label">{!chart.compact && box.shape === 'check' && <small aria-hidden="true">✓ </small>}{step ? <FlowLabel label={box.label} calls={step.nestedCalls}
+                  onCall={(call, event) => { remember(); if (event.metaKey || event.ctrlKey) reader!.openSource(box.id); else reader!.openCall(call, box.id) }} />
+                  : box.id === 'error-end' ? 'Uncaught' : box.label}</span>{step?.change?.detail && <span className="flow-change-detail" title={step.change.detail}>{step.change.detail}</span>}{badge && <b className={badge === 'Selected' ? 'selection-caption' : undefined}>{badge}</b>}
+              </NodeBody>
             </Tooltip>
           </foreignObject>
           {node && fold.counts.has(node.id) && <foreignObject x={w - 34} y={-6} width={42} height={23}>
@@ -215,6 +223,6 @@ export function VisualTestView({ location, test, ...chart }: ChartProps & { loca
   return <div role="region" aria-label="Test flow" className={chart.reader ? 'cl-test-flow reader-chart' : 'cl-test-flow'}>
     {location && !chart.active && <p>Running step has no unique box in this view.</p>}
     {!chart.reader && (test.completeness === 'partial' || test.graph?.completeness === 'partial') && <p>Some steps need inspection in Code.</p>}
-    <Chart {...chart} parameters={definitionFor(chart.section, test)?.parameters} callArguments={chart.callArguments ?? chart.section.implementation?.arguments} />
+    <Chart {...chart} parameters={definitionFor(chart.section, test)?.parameters} callSite={chart.callSite?.arguments ? chart.callSite : chart.section.implementation} />
   </div>
 }

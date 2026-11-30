@@ -153,7 +153,22 @@ export interface ReaderParameter {
   rest?: boolean
 }
 
+/** A source-backed expression fragment. Exit names are bound to the owning
+ * statement's continuations when compiling a particular section. */
+export interface ExpressionFlow {
+  entry: string
+  nodes: ReadableLeafNode[]
+  edges: { from: string; to: string; label: string }[]
+}
+
 export interface ReadableFlowLabel {
+  evaluation?: ExpressionFlow
+  statementLabel?: string
+  iterationLabels?: string[]
+  transferLabel?: string
+  suspension?: 'initial' | 'yield' | 'delegate'
+  resources?: ReadableLeafNode[]
+  disposal?: ReadableLeafNode
   values?: ReaderValueTable
   sourceOnly?: boolean
   caption?: string
@@ -189,7 +204,7 @@ export interface ReadableGroupNode extends ReadableNodeBase {
   origin?: 'helper'
   /** Definition body in its own file, distinct from the call-site source.
    * Older saved rosters may only contain the expanded diagram nodes. */
-  implementation?: { source: ReadableSource; story: ReadableTestStory; arguments?: string[] }
+  implementation?: { source: ReadableSource; story: ReadableTestStory } & ReaderArguments
   /** Catch/finally headers align with their owning Try header in English. */
   controlRole?: 'catch' | 'finally'
   children: ReadableNode[]
@@ -220,8 +235,13 @@ export type ReadableNode =
   | ReadableBranchNode
   | ReadableLoopNode
 
-export interface ReaderCall {
+export type ReaderArgumentHint = { kind: 'constant'; literal: string } | { kind: 'title'; prefix: string; suffix: string }
+export interface ReaderArguments {
   arguments?: string[]
+  argumentHints?: Record<number, ReaderArgumentHint>
+}
+
+export interface ReaderCall extends ReaderArguments {
   name: string
   line: number
   column: number

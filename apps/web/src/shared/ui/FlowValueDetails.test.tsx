@@ -2,13 +2,26 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { FlowInputs } from './FlowValueDetails'
-import type { ReaderParameter } from '@shared/readable-tests/types'
+import type { ReaderParameter, ReaderArguments } from '@shared/readable-tests/types'
 
-function inputs(parameters: ReaderParameter[], args?: string[]) {
+function inputs(parameters: ReaderParameter[], args?: string[], hints?: ReaderArguments['argumentHints'], title?: string) {
   const host = document.createElement('div')
-  host.innerHTML = renderToStaticMarkup(<FlowInputs parameters={parameters} args={args} />)
+  host.innerHTML = renderToStaticMarkup(<FlowInputs parameters={parameters} args={args} hints={hints} recordedTitle={title} />)
   return host
 }
+
+it('retains each expression and distinguishes recorded title text from constants and unknown calls', () => {
+  const params = [{ name: 'action' }, { name: 'code' }, { name: 'result' }]
+  const args = ['item', 'CONFLICT', 'await read()']
+  const hints = { 0: { kind: 'title', prefix: 'inspect ', suffix: ' safely' }, 1: { kind: 'constant', literal: '409' } } as const
+  const panel = inputs(params, args, hints, 'inspect list items safely')
+  const cells = [...panel.querySelectorAll('td')]
+  expect(cells.map(cell => cell.querySelector('code')?.textContent)).toEqual(['"list items"', '409', 'await read()'])
+  expect(cells.map(cell => cell.querySelector('small')?.textContent)).toEqual(['Recorded title text · item', 'Source constant · CONFLICT', 'Passed expression'])
+  expect(inputs(params, args, hints, 'different case').querySelector('td code')?.textContent).toBe('item')
+  expect(inputs(params, args, hints).textContent).not.toContain('Recorded title')
+  expect(inputs(params, ['...args'], hints, 'inspect list items safely').textContent).not.toContain('409')
+})
 
 it('shows the declared signature and defaults when the helper opens without a call site', () => {
   const panel = inputs([{ name: 'path', type: 'string' }, { name: 'mode', defaultValue: "'read'" }])

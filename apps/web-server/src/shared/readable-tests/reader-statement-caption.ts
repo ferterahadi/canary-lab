@@ -1,7 +1,7 @@
 import ts from 'typescript'
 import type { SemanticContext } from '../controlled-english/semantic-context'
 import { unwrapExpression } from '../unwrap-expression'
-import { objectPurposeCaption } from './object-purpose'
+import { fetchCaption, objectPurposeCaption } from './object-purpose'
 import type { ResolveSuiteHelper } from './suite-helpers'
 
 // Resolve the binding at the call site. A method called mkdirSync on an
@@ -72,6 +72,10 @@ function operation(call: ts.CallExpression, context: SemanticContext): string | 
 
 function expressionCaption(expression: ts.Expression, context: SemanticContext): string {
   const value = unwrapExpression(expression, { unwrapAwait: false })
+  if (ts.isAwaitExpression(value) && ts.isCallExpression(value.expression)) {
+    const request = fetchCaption(value.expression, context)
+    if (request) return request
+  }
   if (ts.isAwaitExpression(value)) return 'Wait for ' + value.expression.getText()
   if (ts.isCallExpression(value)) return operation(value, context) ?? 'Call ' + value.getText()
   if (ts.isDeleteExpression(value)) return 'Delete ' + value.expression.getText()
@@ -101,6 +105,10 @@ export function statementCaption(s: ts.Statement, context: SemanticContext, reso
     const {name, initializer} = declarations[0]
     if (!initializer) return 'Declare ' + name.getText()
     const value = unwrapExpression(initializer, { unwrapAwait: false })
+    if (ts.isAwaitExpression(value) && ts.isCallExpression(value.expression)) {
+      const request = fetchCaption(value.expression, context)
+      if (request) return request + ' → ' + name.getText()
+    }
     if ((s.declarationList.flags & ts.NodeFlags.Const) && ts.isIdentifier(name) && ts.isObjectLiteralExpression(value)) {
       const caption = objectPurposeCaption(name, context, resolve)
       if (caption) return caption

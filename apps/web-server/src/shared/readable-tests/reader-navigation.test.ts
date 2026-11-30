@@ -22,7 +22,7 @@ it('keeps nested call sites navigable and outside the observed call graph', () =
   ])
   expect(nav.definitions.find((d) => d.name === 'limit')?.source.snippet).toContain('function limit()')
   expect(readable.graph!.sections).toHaveLength(2)
-  expect(readable.nodes[1].flow?.caption).toBe('Check response time is under 1.5 seconds')
+  expect(readable.nodes[1].flow?.caption).toBe('Check value.elapsedMs is under 1500')
   const graph = readable.graph!.sections[0]
   const chart = diagramLayout(readable.nodes, graph)
   expect(chart.rail).toBeDefined()

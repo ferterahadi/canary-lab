@@ -46,6 +46,7 @@ export interface ReaderStep {
   label: string
   kind: 'check' | 'action' | 'helper' | 'decision'
   helper?: string
+  nestedCalls?: ReaderCall[]
   depth: number
 }
 
@@ -98,6 +99,21 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
   }
   depth(section.nodes, 0)
   const bySource = new Map(nodes.map((node) => [node.id, node]))
+  // A block and its statements overlap. Attach each call to its innermost
+  // visible statement, including calls on continuation lines.
+  const innermost = nodes.filter(n => n.source.file === source.file)
+    .sort((a, b) => (ranks.get(b.id) ?? 0) - (ranks.get(a.id) ?? 0) || a.source.snippet.length - b.source.snippet.length)
+  const owned = new Map<string, ReaderCall[]>()
+  for (const call of calls) {
+    const owner = innermost.find(({ source: s }) => s.startLine <= call.line && call.line <= s.endLine &&
+      (s.startLine !== call.line || call.column >= (s.startColumn ?? 1)) &&
+      (s.endLine !== call.line || call.column < (s.endColumn ?? Infinity)))
+    if (owner) {
+      const list = owned.get(owner.id) ?? []
+      list.push(call)
+      owned.set(owner.id, list)
+    }
+  }
   const stepByBox = new Map<string, ReaderStep>()
   const boxes = topology.boxes.map((box) => {
     const node = box.sourceId && bySource.get(box.sourceId)
@@ -114,6 +130,7 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
           )
         : undefined)
     const helper = call?.target ?? (children.some((s) => s.id === node.id) ? node.id : undefined)
+    const nestedCalls = owned.get(node.id)?.filter(c => c !== call)
     const label = node.flow?.caption ?? box.label.replaceAll('`', '')
     stepByBox.set(box.id, {
       id: box.id,
@@ -121,6 +138,7 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
       values: node.flow?.values,
       label,
       helper,
+      ...(nestedCalls?.length && { nestedCalls }),
       depth: ranks.get(node.id) ?? 0,
       kind: helper ? 'helper' : box.shape === 'decision' ? 'decision' : box.shape === 'check' ? 'check' : 'action',
     })

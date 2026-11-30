@@ -1,6 +1,17 @@
-import type { ReaderParameter, ReaderValueTable } from '@shared/readable-tests/types'
+import type { ReaderArguments, ReaderArgumentHint, ReaderParameter, ReaderValueTable } from '@shared/readable-tests/types'
 
-export function FlowInputs({ parameters, args }: { parameters: ReaderParameter[]; args?: string[] }) {
+function inputValue(hint?: ReaderArgumentHint, title?: string) {
+  if (hint?.kind === 'constant') return { text: hint.literal, source: 'Source constant' }
+  if (hint?.kind === 'title' && title !== undefined && title.length >= hint.prefix.length + hint.suffix.length
+    && title.startsWith(hint.prefix) && title.endsWith(hint.suffix)) {
+    const text = title.slice(hint.prefix.length, title.length - hint.suffix.length)
+    return { text: JSON.stringify(text), source: 'Recorded title text' }
+  }
+}
+
+export function FlowInputs({ parameters, args, hints, recordedTitle }: {
+  parameters: ReaderParameter[]; args?: string[]; hints?: ReaderArguments['argumentHints']; recordedTitle?: string
+}) {
   const spread = args?.some(arg => arg.startsWith('...'))
   const positional = args !== undefined && !spread
   const extra = positional && !parameters.some(p => p.rest) ? args.slice(parameters.length) : []
@@ -9,14 +20,17 @@ export function FlowInputs({ parameters, args }: { parameters: ReaderParameter[]
     <summary>{args ? 'Call inputs' : 'Function inputs'} <span>{parameters.length}</span></summary>
     <table aria-label="Function parameters">
       <thead><tr><th scope="col">Parameter</th>
-        {positional ? <th scope="col">Passed expression</th> : hasDefaults && <th scope="col">Default</th>}
+        {positional ? <th scope="col">{hints || recordedTitle ? 'Value / expression' : 'Passed expression'}</th> : hasDefaults && <th scope="col">Default</th>}
       </tr></thead>
       <tbody>{parameters.map(({ name, type, defaultValue, rest, optional }, index) => {
         const supplied = positional ? (rest ? '[' + args.slice(index).join(', ') + ']' : args[index]) : undefined
+        const value = positional && !rest && inputValue(hints?.[index], recordedTitle)
         return <tr key={index}>
           <th scope="row"><code>{rest && '...'}{name}{optional && '?'}</code>{type && <small>{type}</small>}</th>
           {positional ? <td>
-            {supplied !== undefined && <code>{supplied}</code>}
+            {value ? <><code>{value.text}</code><small>{value.source} · <code>{supplied}</code></small></>
+              : supplied !== undefined && <code>{supplied}</code>}
+            {recordedTitle && !value && supplied !== undefined && <small>Passed expression</small>}
             {defaultValue !== undefined && <small>Default <code>{defaultValue}</code></small>}
             {supplied === undefined && defaultValue === undefined && <small>Omitted</small>}
           </td> : hasDefaults && <td>{defaultValue !== undefined && <code>{defaultValue}</code>}</td>}

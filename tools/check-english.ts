@@ -5,9 +5,8 @@ import { readWorkspaceRegistry } from '../shared/runtime/workspace-registry'
 import { runAsScript } from '../apps/cli/run-as-script'
 import { auditEnglishSource, type EnglishSourceAudit } from './english-audit'
 import { READABLE_TEST_VERSION } from '../shared/readable-tests/types'
+import { englishSourceFiles } from './english-source-files'
 
-const SOURCE = /\.[cm]?[jt]sx?$/
-const EXCLUDED = new Set(['.git', 'node_modules', 'envsets', '.runtime', 'logs', 'test-results', 'playwright-report', 'coverage'])
 const USAGE = 'npm run check:english -- [--workspace <path>] [--json]'
 
 function validWorkspace(root: string): boolean {
@@ -36,18 +35,7 @@ export function resolveEnglishWorkspace(options: { workspace?: string; cwd?: str
 }
 
 export function auditEnglishWorkspace(workspace: string): EnglishSourceAudit[] {
-  const files: string[] = []
-  const visit = (directory: string): void => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (EXCLUDED.has(entry.name)) continue
-      const file = path.join(directory, entry.name)
-      if (entry.isSymbolicLink()) throw new Error(`Cannot audit linked suite input without an explicit source boundary: ${file}`)
-      if (entry.isDirectory()) visit(file)
-      else if (entry.isFile() && SOURCE.test(entry.name)) files.push(file)
-    }
-  }
-  visit(path.join(workspace, 'features'))
-  if (!files.length) throw new Error(`No JavaScript or TypeScript suite inputs found in ${workspace}`)
+  const files = englishSourceFiles(path.join(workspace, 'features'))
   return files.map((file) => auditEnglishSource(path.relative(workspace, file), fs.readFileSync(file, 'utf8')))
 }
 

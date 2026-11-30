@@ -9,6 +9,30 @@ function parse(body: string, imports = '') {
   return result.tests[0].readable
 }
 
+it('describes awaited fetch from its binding and effective options across different helpers', () => {
+  const captions = (code: string, imports = '') => parse(code, imports).nodes.map(node => node.flow?.caption)
+  expect(captions(`const document = await fetch('/articles', {method: 'PATCH', signal: AbortSignal.timeout(2500)})
+const ticket = await fetch(host() + resource, { method: verb, signal: AbortSignal.timeout(30000) })
+await fetch(queue)`)).toEqual([
+    'Fetch /articles using PATCH (2500 ms timeout) → document',
+    'Fetch host() + resource (30 s timeout) → ticket',
+    'Fetch queue',
+  ])
+  expect(captions("const x = await fetch(url, {method: 'DELETE', signal: AbortSignal.timeout(42), ...overrides})")).toEqual(['Fetch url → x'])
+  expect(captions("const note = await fetch(key)", "function fetch(key) { return local[key] }")[0]).toMatch(/^Call fetch\(/)
+  expect(captions('const x = await fetch(url, { signal: AbortSignal.timeout(100) })', 'const AbortSignal = custom')).toEqual(['Fetch url → x'])
+})
+
+it('uses the same wording for renamed helpers and keeps the operands of containment checks', () => {
+  for (const name of ['call', 'deliver']) {
+    const test = parse(`${name}(region, options); expect(result.tags).toContain(tag)`,
+      `function ${name}(target, settings) { send(target, settings) }`)
+    expect(test.nodes.map(n => n.flow?.caption)).toEqual([
+      'Call ' + name + '(region, options)', 'Check result.tags contains tag',
+    ])
+  }
+})
+
 it('translates Node operations using their actual import and options', () => {
   const test = parse(`disk.mkdirSync(root, { recursive: true })
 disk.mkdirSync(root, { recursive: false })
@@ -52,7 +76,7 @@ throw problem`)
   const labels = test.nodes.map(n => n.flow?.caption)
   expect(labels.slice(0, 7)).toEqual([
     'Check whether value loosely equals 0', 'Check whether value differs from "0"', 'Check whether obj?.enabled is truthy',
-    'Check response time is under 500 ms', 'Check response time is under 1 second', 'Check count is at least 2', 'Check item is build(2)',
+    'Check reply.elapsedMs is under 500', 'Check reply.elapsedMs is under 1000', 'Check count is at least 2', 'Check item is build(2)',
   ])
   expect(labels[7]).toContain('.not.toEqual("id")')
   expect(labels.slice(8)).toEqual(['Update record[key] += 2', 'Delete record[key]', 'Increase count by 1',
@@ -105,7 +129,7 @@ return build(value)`)
   const loop = test.nodes[2]
   expect(loop.kind === 'loop' && loop.children[0].flow?.caption).toBe('Leave the loop or switch')
   const labeled = test.nodes[7]
-  expect(labeled.flow?.kind).toBe('opaque')
+  expect(labeled).toMatchObject({kind:'group', flow:{statementLabel:'outer'}, children:[{kind:'loop', flow:{iterationLabels:['outer']}}]})
   expect(labeled.source.snippet).toContain('break outer')
 })
 
@@ -204,4 +228,51 @@ it('respects bindings, overrides, serialized comparisons, and helper recursion',
   expect(test.nodes[0].flow?.caption).toBe('Set seed to { flag: true }')
   expect(test.nodes[4].flow?.caption).toBe('Set fake to { count: 3 }')
   expect(test.nodes[6].flow?.caption).toBe('Prepare the object passed to forward.')
+})
+
+it('retains the comparator across aliases and destructuring and declines unsupported units and origins', () => {
+  const test = parse(`const tick = Date.now()
+const measured = { width: Date.now() - tick }
+const alias = measured
+const { width: interval } = alias
+expect(interval).toBeLessThanOrEqual(1000)
+const minimum = 250
+expect(interval).toBeGreaterThan(minimum)
+expect(interval / 1000).toBeLessThan(1)
+expect(performance.now() - tick).toBeLessThan(50)
+const pending = fetch(url)
+expect(pending.status).toBe(200)
+const unstable = { width: interval }
+unstable.width = 77
+expect(unstable.width).toBeLessThan(50)
+state.saved = new Date(Date.now() - 5_000).toISOString()`)
+  expect(test.nodes.map(n => n.flow?.caption)).toEqual(expect.arrayContaining([
+    'Check elapsed time is at most 1 second', 'Check elapsed time is greater than 250 ms',
+    'Check interval / 1000 is under 1', 'Check performance.now() - tick is under 50',
+    'Check pending.status is 200', 'Check unstable.width is under 50',
+    'Set state.saved to the ISO timestamp 5 seconds ago',
+  ]))
+})
+
+it('keeps source for shadowed platform calls, overwritten fields and ambiguous helper exits', () => {
+  const test = parse(`const start = performance.now()
+expect(performance.now() - start).toBeLessThan(10)
+const response = await fetch(url)
+expect(response.status).toBe(400)
+const sample = { t: Date.now() - Date.now(), ...override }
+expect(sample.t).toBeLessThan(20)
+expect(maybe()).toBeLessThan(20)`, `const fetch = fake, performance = clock
+function maybe() { if (flag) return 7; return Date.now() - Date.now() }`)
+  expect(test.nodes.map(n => n.flow?.caption)).toEqual(expect.arrayContaining([
+    'Check performance.now() - start is under 10', 'Check response.status is 400',
+    'Check sample.t is under 20', 'Check maybe() is under 20',
+  ]))
+})
+
+it('reads an authored step through its imported symbol and leaves a shadowed step as a call', () => {
+  const test = parse("await scenario.step('Prepare the data', async () => { seed() })\n{ const test = custom(); await test.step('ignored', callback) }",
+    "import { test as scenario } from '@playwright/test'")
+  expect(test.nodes[0].flow?.caption).toBe('Prepare the data')
+  const block = test.nodes[1]
+  expect(block.kind === 'group' && block.children[1].flow?.caption).toContain("test.step('ignored', callback)")
 })

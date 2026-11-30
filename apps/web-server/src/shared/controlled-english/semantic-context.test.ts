@@ -137,3 +137,10 @@ function qualifiedType(qualifiedClient: namespaceClient.ApiClient) { return qual
       .toEqual({ modules: [], importedNames: [], declaredInSource: false })
   })
 })
+
+it('identifies a Playwright fixture by its destructured key after a local rename', () => {
+  const context = compileSemanticSource('fixture.ts', `import {test} from '@playwright/test'
+    test('reads', async ({request: client, other: request}) => { client.get('/'); request.get('/') })`)
+  expect(symbolEvidence(identifiers(context.sourceFile, 'client').at(-1)!, context).fixture).toBe('request')
+  expect(symbolEvidence(identifiers(context.sourceFile, 'request').at(-1)!, context).fixture).toBe('other')
+})

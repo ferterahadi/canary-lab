@@ -8,6 +8,7 @@ export interface SemanticContext {
   checker: ts.TypeChecker
   config: Readonly<ReadableSemanticRuleConfig>
   /** False for a synthetic wrapper whose offsets do not address the real file. */
+  preserveConstEnums?: boolean
   absoluteSourceRanges: boolean
 }
 
@@ -64,6 +65,7 @@ export function compileSemanticSource(
   return {
     sourceFile,
     checker: program.getTypeChecker(),
+    preserveConstEnums: !!(compilerOptions.preserveConstEnums || compilerOptions.isolatedModules || compilerOptions.verbatimModuleSyntax),
     config: Object.freeze({
       ...(options.semanticRules?.apiClients
         ? { apiClients: Object.freeze([...options.semanticRules.apiClients]) }
@@ -238,9 +240,11 @@ export function symbolEvidence(
       const calleeRoot = call ? rootIdentifier(call.expression) : undefined
       if (calleeRoot) {
         const upstream = symbolEvidence(calleeRoot, context, nextSeen)
-        if (upstream.modules.includes('@playwright/test')) {
+        if (upstream.modules.includes('@playwright/test') && declaration.parent === parameter?.name
+          && ts.isObjectBindingPattern(declaration.parent) && !declaration.dotDotDotToken) {
           modules.add('@playwright/test')
-          fixture = declaration.name.text
+          const key = declaration.propertyName ?? declaration.name
+          if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) fixture = key.text
         }
       }
     }

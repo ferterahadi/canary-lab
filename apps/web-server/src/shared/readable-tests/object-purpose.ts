@@ -1,5 +1,6 @@
 import ts from 'typescript'
 import { symbolEvidence, type SemanticContext } from '../controlled-english/semantic-context'
+import { isGlobalName, references } from './reader-bindings'
 import { unwrapExpression } from '../unwrap-expression'
 import type { ResolveSuiteHelper } from './suite-helpers'
 
@@ -14,39 +15,9 @@ interface Frame {
   visited: Map<ts.Node, Set<string>>
 }
 
-const indexes = new WeakMap<SemanticContext, Map<ts.Symbol, ts.Identifier[]>>()
-function references(context: SemanticContext, name: ts.Identifier) {
-  let index = indexes.get(context)
-  if (!index) {
-    const entries = new Map<ts.Symbol, ts.Identifier[]>()
-    function visit(n: ts.Node) {
-      if (ts.isTypeNode(n)) return
-      if (ts.isIdentifier(n)) {
-        const symbol = ts.isShorthandPropertyAssignment(n.parent)
-          ? context.checker.getShorthandAssignmentValueSymbol(n.parent) : context.checker.getSymbolAtLocation(n)
-        if (symbol) {
-          const refs = entries.get(symbol)
-          if (refs) refs.push(n)
-          else entries.set(symbol, [n])
-        }
-      }
-      ts.forEachChild(n, visit)
-    }
-    visit(context.sourceFile)
-    indexes.set(context, entries)
-    index = entries
-  }
-  const symbol = context.checker.getSymbolAtLocation(name)
-  return symbol && index.get(symbol)
-}
-
 function key(name: ts.PropertyName) {
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined
 }
-function globalName(expr: ts.Expression, name: string, frame: Frame) {
-  return ts.isIdentifier(expr) && expr.text === name && !frame.context.checker.getSymbolAtLocation(expr)
-}
-
 function literal(expr: ts.Expression | undefined, frame: Frame, depth = 0): string | undefined {
   if (!expr || depth > 8) return
   const value = unwrapExpression(expr, { unwrapAwait: false })
@@ -74,7 +45,7 @@ function requestTarget(call: ts.CallExpression, frame: Frame) {
   // Keep credentials, query values and arbitrary expressions out of the caption.
   if (route && (!/^(?:…?\/(?!\/))[\w./%:-]*$/.test(route) || route.length > 70)) route = undefined
   let method: string | undefined
-  if (ts.isObjectLiteralExpression(options)) {
+  if (options && ts.isObjectLiteralExpression(options)) {
     for (const p of options.properties) {
       if (ts.isSpreadAssignment(p)) {
         // A conditional spread supplying just body cannot override the method.
@@ -85,7 +56,36 @@ function requestTarget(call: ts.CallExpression, frame: Frame) {
       else if (key(p.name) === undefined) method = undefined
     }
   }
-  return [method && /^[A-Za-z]{1,12}$/.test(method) ? method.toUpperCase() : '', route].filter(Boolean).join(' ')
+  return { method: method && /^[A-Za-z]{1,12}$/.test(method) ? method.toUpperCase() : undefined, route }
+}
+
+/** Keep the network operation visible even when its options occupy many lines. */
+export function fetchCaption(call: ts.CallExpression, context: SemanticContext) {
+  const frame: Frame = { context, visited: new Map() }
+  const [url, options] = call.arguments
+  if (!url || call.questionDotToken || ts.isSpreadElement(url) || !isGlobalName(call.expression, 'fetch', frame.context)) return
+  const { method, route } = requestTarget(call, frame)
+  let destination = route
+  if (!destination && ts.isIdentifier(url)) destination = url.text
+  if (!destination && ts.isBinaryExpression(url) && url.operatorToken.kind === ts.SyntaxKind.PlusToken
+    && ts.isIdentifier(url.right) && (ts.isIdentifier(url.left) ||
+      (ts.isCallExpression(url.left) && ts.isIdentifier(url.left.expression) && !url.left.arguments.length)))
+    destination = url.getText()
+  let timeout: number | undefined
+  if (options && ts.isObjectLiteralExpression(options)) {
+    for (const prop of options.properties) {
+      if (ts.isSpreadAssignment(prop) || key(prop.name) === undefined) { timeout = undefined; continue }
+      if (key(prop.name) !== 'signal') continue
+      timeout = undefined
+      const signal = ts.isPropertyAssignment(prop) && prop.initializer
+      if (!signal || !ts.isCallExpression(signal) || !ts.isPropertyAccessExpression(signal.expression)
+        || signal.expression.name.text !== 'timeout' || !isGlobalName(signal.expression.expression, 'AbortSignal', frame.context)) continue
+      const [ms] = signal.arguments
+      if (signal.arguments.length === 1 && ts.isNumericLiteral(ms)) timeout = Number(ms.text)
+    }
+  }
+  const limit = timeout === undefined ? '' : ' (' + (timeout > 0 && timeout % 1000 === 0 ? timeout / 1000 + ' s' : timeout + ' ms') + ' timeout)'
+  return 'Fetch ' + (destination ?? 'the resource') + (method ? ' using ' + method : '') + limit
 }
 
 function isSearchParams(receiver: ts.Expression, frame: Frame) {
@@ -94,7 +94,7 @@ function isSearchParams(receiver: ts.Expression, frame: Frame) {
   const declaration = ts.isIdentifier(base) && frame.context.checker.getSymbolAtLocation(base)?.valueDeclaration
   const init = declaration && ts.isVariableDeclaration(declaration) && ts.isVariableDeclarationList(declaration.parent)
     && (declaration.parent.flags & ts.NodeFlags.Const) ? declaration.initializer : base
-  return !!init && ts.isNewExpression(init) && globalName(init.expression, isUrl ? 'URL' : 'URLSearchParams', frame)
+  return !!init && ts.isNewExpression(init) && isGlobalName(init.expression, isUrl ? 'URL' : 'URLSearchParams', frame.context)
 }
 
 function expectedOperand(callee: ts.Expression, frame: Frame) {
@@ -167,20 +167,21 @@ export function objectPurposeCaption(name: ts.Identifier, context: SemanticConte
       } else if (!path.length && form === 'object') returned = true
       return
     }
-    if (ts.isNewExpression(p) && p.arguments?.[0] === n && !path.length && globalName(p.expression, 'URLSearchParams', frame)) { query = true; return }
+    if (ts.isNewExpression(p) && p.arguments?.[0] === n && !path.length && isGlobalName(p.expression, 'URLSearchParams', frame.context)) { query = true; return }
     if (!ts.isCallExpression(p)) return
     const index = p.arguments.indexOf(n as ts.Expression)
     if (index < 0 || p.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return
     const fn = p.expression
-    if (index === 1 && form !== 'entry' && path.length === 1 && path[0] === 'body' && globalName(fn, 'fetch', frame)) {
-      requests.add(requestTarget(p, frame))
+    if (index === 1 && form !== 'entry' && path.length === 1 && path[0] === 'body' && isGlobalName(fn, 'fetch', frame.context)) {
+      const target = requestTarget(p, frame)
+      requests.add([target.method, target.route].filter(Boolean).join(' '))
       if (derived) derivedBody = true
       else directBody = true
       return
     }
     if (index === 0 && ts.isPropertyAccessExpression(fn) && fn.name.text === 'stringify'
-      && globalName(fn.expression, 'JSON', frame) && p.arguments.length === 1) return next(p, path, derived, 'json')
-    if (index === 0 && ts.isPropertyAccessExpression(fn) && fn.name.text === 'entries' && globalName(fn.expression, 'Object', frame))
+      && isGlobalName(fn.expression, 'JSON', frame.context) && p.arguments.length === 1) return next(p, path, derived, 'json')
+    if (index === 0 && ts.isPropertyAccessExpression(fn) && fn.name.text === 'entries' && isGlobalName(fn.expression, 'Object', frame.context))
       return next(p, [element, '1', ...path], true, 'entry')
     if (index === 1 && !path.length && ts.isPropertyAccessExpression(fn) && ['set', 'append'].includes(fn.name.text)
       && isSearchParams(fn.expression, frame)) { query = true; return }

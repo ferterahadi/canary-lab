@@ -16,6 +16,7 @@ import { SourceOpenShell } from './TestCodeBlock'
 
 interface Props {
   inlineGraph?: boolean
+  recordedTitle?: string
   test: ExtractedTest
   file: string
   sections: FlowSection[]
@@ -42,6 +43,7 @@ interface Frame {
 
 export function SidebarTestReader({
   inlineGraph,
+  recordedTitle,
   test,
   file,
   sections,
@@ -202,8 +204,8 @@ export function SidebarTestReader({
     if (matches.length === 1) return { box: matches[0].id, kind: execution.kind }
   }, [execution, model])
   const graphReader = useMemo(
-    () => ({ stepByBox: model.stepByBox, hints: model.hints, openSource }),
-    [model, inspection, section.id]
+    () => ({ stepByBox: model.stepByBox, hints: model.hints, openSource, openCall }),
+    [model, inspection, section.id, mode, full]
   )
   const entryCall = trail.current.slice().reverse().find(frame => !frame.sourceJump)?.call
   const sourcePath =
@@ -248,7 +250,8 @@ export function SidebarTestReader({
       {visual && (full || (inlineGraph && model.steps.length > 0)) ? (
         <VisualTestView
           sidebar={!full}
-          callArguments={entryCall?.target === section.id ? entryCall.arguments : undefined}
+          callSite={entryCall?.target === section.id ? entryCall : undefined}
+          recordedTitle={recordedTitle}
           lineHighlight={lineHighlight}
           changedLine={changed}
           test={test.readable}

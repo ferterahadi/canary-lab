@@ -44,14 +44,26 @@ interface Destinations {
   returned: () => string
   failed: () => string
   breakTo?: () => string
+  labels?: Map<string, { leave: () => string; repeat?: () => string }>
   continueTo?: () => string
+}
+
+/** Apply cleanup to every way out of a lexical scope, including labeled jumps. */
+function through(dest: Destinations, cleanup: (id: string, throwing?: boolean) => string): Destinations {
+  const wrap = (get: () => string) => () => cleanup(get())
+  return {
+    returned:wrap(dest.returned), failed:() => cleanup(dest.failed(), true),
+    breakTo:dest.breakTo && wrap(dest.breakTo), continueTo:dest.continueTo && wrap(dest.continueTo),
+    labels:dest.labels && new Map([...dest.labels].map(([name, d]) => [name, {leave:wrap(d.leave), repeat:d.repeat && wrap(d.repeat)}])),
+  }
 }
 
 /** Compile backwards from continuations. Each helper has its own section:
  * normal completion resumes its call's normal edge, an exception its error edge. */
 export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = false): FlowTopology {
   const boxes = new Map<string, FlowBox>()
-  const edges: FlowEdge[] = []
+  let edges: FlowEdge[] = []
+  const fragments = new Map<string, { node: ReadableNode; suffix: string; exits: FlowEdge[] }>()
   let extraCleanupPaths = 0
   function terminal(id: string, label: string) {
     boxes.set(id, { id, label, shape: 'terminal' })
@@ -63,6 +75,30 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
     edges.push({ from, to, kind, label })
   }
   function sequence(items: ReadableNode[], next: string, dest: Destinations, suffix: string): string {
+    if (items.some(n => n.flow?.resources)) items = items.flatMap(n => n.flow?.resources ?? [n])
+    const index = items.findIndex(n => n.flow?.disposal)
+    if (index >= 0) {
+      const acquire = items[index], dispose = acquire.flow!.disposal!
+      const routes = new Map<string, string>()
+      function release(target: string, throwing = false) {
+        const key = (throwing ? 'throw:' : 'exit:') + target
+        const previous = routes.get(key)
+        if (previous) return previous
+        const id = dispose.id + suffix + '/exit-' + routes.size
+        routes.set(key, id)
+        boxes.set(id, {id, sourceId:dispose.id, range:flowRange(dispose.source), label:dispose.text, shape:'action'})
+        edge(id, target, throwing ? 'throw' : 'next', throwing ? 'Rethrow' : '')
+        edge(id, dest.failed(), 'exception', throwing ? 'Suppressed error' : 'Disposal throws')
+        return id
+      }
+      const tail = sequence(items.slice(index + 1), release(next), through(dest, release), suffix)
+      // Registration takes effect only after successful acquisition and method lookup.
+      const id = acquire.id + suffix
+      boxes.set(id, {id, sourceId:acquire.id, range:flowRange(acquire.source), label:acquire.text, shape:'action'})
+      edge(id, dest.failed(), 'exception', 'Error')
+      edge(id, tail)
+      return sequence(items.slice(0, index), id, dest, suffix)
+    }
     for (const node of [...items].reverse()) {
       if (node.flow?.sourceOnly && !includeSourceOnly) continue
       const id = node.id + suffix
@@ -76,11 +112,14 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
         ...(helper ? { invocation: node.id, boundary: 'invocation' as const } : {}) })
       const successor = next
       const normal = () => successor
-      if (node.flow?.mayThrow) edge(id, dest.failed(), 'exception', 'Error')
+      if (node.flow?.evaluation) fragments.set(id, { node, suffix, exits:[] })
+      if (node.flow?.mayThrow || node.flow?.evaluation?.edges.some(e => e.to === '$error')) edge(id, dest.failed(), 'exception', 'Error')
       if (node.kind === 'loop') {
         const edgeStart = edges.length
         const repeat = node.increment ? sequence([node.increment], id, dest, suffix) : id
-        const body = sequence(node.children, repeat, { ...dest, breakTo: normal, continueTo: () => repeat }, suffix)
+        const labels = new Map(dest.labels)
+        for (const label of node.flow?.iterationLabels ?? []) labels.set(label, {leave:normal, repeat:() => repeat})
+        const body = sequence(node.children, repeat, { ...dest, labels, breakTo: normal, continueTo: () => repeat }, suffix)
         for (let i = edgeStart; i < edges.length; i++) {
           const back = edges[i]
           if (back.to === id && back.kind === 'next') { back.kind = 'loop-back'; back.label = 'Repeat' }
@@ -90,7 +129,16 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
         next = node.initializer ? sequence([node.initializer], id, dest, suffix) : node.loopKind === 'do-while' ? body : id
         continue
       }
-      if (node.kind === 'branch') {
+      if (node.flow?.suspension === 'delegate') {
+        edge(id, id, 'loop-back', 'Yields, then resumes')
+        edge(id, successor, 'next', 'Delegate completes')
+        edge(id, dest.failed(), 'throw', 'Exception escapes')
+        edge(id, dest.returned(), 'return', 'Return propagates')
+      } else if (node.flow?.suspension) {
+        edge(id, successor, 'next', 'next(value)')
+        edge(id, dest.failed(), 'throw', 'throw(error)')
+        edge(id, dest.returned(), 'return', 'return(value)')
+      } else if (node.kind === 'branch') {
         let fallthrough = successor
         for (const path of [...node.paths].reverse()) {
           const clause = path.role === 'case' || path.role === 'default'
@@ -121,11 +169,7 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
           routes.set(target, entry)
           return entry
         }
-        const guarded: Destinations = cleanup ? {
-          returned: () => viaCleanup(dest.returned()), failed: () => viaCleanup(dest.failed()),
-          breakTo: dest.breakTo && (() => viaCleanup(dest.breakTo!())),
-          continueTo: dest.continueTo && (() => viaCleanup(dest.continueTo!())),
-        } : dest
+        const guarded = cleanup ? through(dest, viaCleanup) : dest
         const after = viaCleanup(successor)
         const caught = handler ? sequence([handler], after, guarded, suffix) : undefined
         const body = node.children.filter(n => n !== handler && n !== cleanup)
@@ -133,18 +177,47 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
       } else if (node.kind === 'group' && !helper) {
         const after = kind === 'return' ? dest.returned() : successor
         const bodyDest = node.flow?.boundary === 'callback' ? { ...dest, returned: () => after } : dest
-        edge(id, sequence(node.children, after, bodyDest, suffix))
+        const label = node.flow?.statementLabel
+        const labels = label ? new Map(bodyDest.labels).set(label, {leave:normal}) : bodyDest.labels
+        edge(id, sequence(node.children, after, { ...bodyDest, labels }, suffix))
       } else if (kind === 'return' || kind === 'return-io') edge(id, dest.returned(), 'return')
       else if (kind === 'throw') edge(id, dest.failed(), 'throw')
-      else if (kind === 'break' && dest.breakTo) edge(id, dest.breakTo(), 'break')
-      else if (kind === 'continue' && dest.continueTo) edge(id, dest.continueTo(), 'continue')
-      else if (kind !== 'opaque' && kind !== 'break' && kind !== 'continue' && (node.fidelity !== 'unsupported' || node.flow?.boundary === 'declaration')) edge(id, successor)
+      else if (kind === 'break' || kind === 'continue') {
+        const named = node.flow?.transferLabel
+        const jump = named ? dest.labels?.get(named) : undefined
+        const target = kind === 'break' ? (named ? jump?.leave : dest.breakTo) : (named ? jump?.repeat : dest.continueTo)
+        if (target) edge(id, target(), kind, named ?? '')
+        else boxes.get(id)!.reason = 'Transfer destination unavailable in this scope'
+      }
+      else if (kind !== 'opaque' && (node.fidelity !== 'unsupported' || node.flow?.boundary === 'declaration')) edge(id, successor)
       if (helper && !node.flow?.mayThrow) edge(id, dest.failed(), 'exception', 'Error')
       next = id
     }
     return next
   }
   const first = sequence(nodes, end, { returned: () => end, failed: errorEnd }, '')
+  // Bind each expression exit to the statement's real continuation, including
+  // catch/finally and loop back-edges. Incoming edges keep the same entry ID.
+  if (fragments.size) edges = edges.filter(edge => {
+    const fragment = fragments.get(edge.from)
+    if (!fragment) return true
+    fragment.exits.push(edge)
+    return false
+  })
+  for (const {node, suffix, exits} of fragments.values()) {
+    const plan = node.flow!.evaluation!
+    for (const n of plan.nodes) boxes.set(n.id + suffix, {id: n.id + suffix, sourceId:n.id, label:n.text,
+      range:flowRange(n.source), fidelity:n.fidelity, shape:n.flow?.kind === 'decision' ? 'decision' : 'action'})
+    for (const part of plan.edges) {
+      const exit = part.to === '$error' ? exits.find(e => e.kind === 'exception')
+        : part.to === '$yes' ? exits.find(e => e.kind === 'loop-body' || e.label === 'Yes')
+        : part.to === '$no' ? exits.find(e => e.kind === 'loop-exit' || e.label === 'No')
+        : part.to === '$next' ? exits.find(e => e.kind !== 'exception') : undefined
+      if (!exit && part.to.startsWith('$')) continue
+      edge(part.from + suffix, exit?.to ?? part.to + suffix,
+        part.to === '$error' ? 'exception' : part.label ? 'branch' : exit?.kind ?? 'next', part.label || exit?.label)
+    }
+  }
   const entry = terminal('start', 'Start')
   edge(entry, first)
   return { entry, exit: end, boxes: [...boxes.values()], edges }

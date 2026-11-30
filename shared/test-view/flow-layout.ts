@@ -29,13 +29,18 @@ export function flowSections(nodes: ReadableNode[], graph?: TestFlowGraph): Flow
 }
 
 export function sectionNodes(section: FlowSection): ReadableNode[] {
-  function flatten(node: ReadableNode): ReadableNode[] {
-    if (node.kind === 'branch') return [node, ...node.paths.flatMap(p => p.children.flatMap(flatten))]
-    if (node.kind === 'loop') return [...(node.initializer ? [node.initializer] : []), node, ...node.children.flatMap(flatten), ...(node.increment ? [node.increment] : [])]
-    if (node.kind === 'group' && node.origin !== 'helper') return [node, ...node.children.flatMap(flatten)]
-    return [node]
+  function list(nodes: ReadableNode[]): ReadableNode[] {
+    const items = nodes.flatMap(n => n.flow?.resources ?? [n])
+    return [...items.flatMap(flatten), ...items.slice().reverse().flatMap(n => n.flow?.disposal ?? [])]
   }
-  return section.nodes.flatMap(flatten)
+  function flatten(node: ReadableNode): ReadableNode[] {
+    const own = node.flow?.evaluation?.nodes ?? [node]
+    if (node.kind === 'branch') return [...own, ...node.paths.flatMap(p => list(p.children))]
+    if (node.kind === 'loop') return [...(node.initializer ? [node.initializer] : []), ...own, ...list(node.children), ...(node.increment ? [node.increment] : [])]
+    if (node.kind === 'group' && node.origin !== 'helper') return [...own, ...list(node.children)]
+    return own
+  }
+  return list(section.nodes)
 }
 
 /** Geometry consumes the same structural edges as source inspection. Old

@@ -1,6 +1,7 @@
 import ts from 'typescript'
 import type { SemanticContext } from '../controlled-english/semantic-context'
 import type { ResolveSuiteHelper } from './suite-helpers'
+import { durationText, isoTimeOffset, numericBound, valueOrigin } from './reader-value-origin'
 import { statementCaption } from './reader-statement-caption'
 import type { ReadableFlowLabel, ReadableNode } from '../../../../../shared/readable-tests/types'
 import { authoredStepLabel, callFromExpression, callFromStatement } from './call-syntax'
@@ -20,8 +21,8 @@ function subject(expression: ts.Expression): string {
   return expression.getText()
 }
 
-function question(expression: ts.Expression): string {
-  const label = authoredStepLabel(callFromExpression(expression))
+function question(expression: ts.Expression, context: SemanticContext): string {
+  const label = authoredStepLabel(callFromExpression(expression), context)
   if (label !== undefined) return label
   if (ts.isBinaryExpression(expression)) {
     const operators: Record<string, string> = { '===': 'is', '==': 'equals', '!==': 'differs from', '<': '<', '>': '>', '<=': '≤', '>=': '≥' }
@@ -36,11 +37,11 @@ function question(expression: ts.Expression): string {
 
 /** Labels describe a single source statement. Its exact syntax and full arguments
  * stay available in the tooltip, including literals too long for a shape. */
-export function flowLabel(s: ts.Statement, node: ReadableNode): ReadableFlowLabel {
-  if (ts.isIfStatement(s)) return { kind: 'decision', label: question(s.expression) }
+export function flowLabel(s: ts.Statement, node: ReadableNode, context: SemanticContext): ReadableFlowLabel {
+  if (ts.isIfStatement(s)) return { kind: 'decision', label: question(s.expression, context) }
   if (ts.isSwitchStatement(s)) return { kind: 'decision', label: 'Switch on ' + subject(s.expression) }
-  if (ts.isWhileStatement(s) || ts.isDoStatement(s)) return { kind: 'decision', label: question(s.expression) }
-  if (ts.isForStatement(s)) return { kind: 'decision', label: s.condition ? question(s.condition) : 'Repeat' }
+  if (ts.isWhileStatement(s) || ts.isDoStatement(s)) return { kind: 'decision', label: question(s.expression, context) }
+  if (ts.isForStatement(s)) return { kind: 'decision', label: s.condition ? question(s.condition, context) : 'Repeat' }
   if (ts.isForOfStatement(s) || ts.isForInStatement(s)) return { kind: 'decision', label: 'More ' + subject(s.expression) + '?' }
   if (ts.isTryStatement(s)) return { kind: 'try', label: 'Try' }
   if (ts.isThrowStatement(s)) {
@@ -52,7 +53,7 @@ export function flowLabel(s: ts.Statement, node: ReadableNode): ReadableFlowLabe
   }
   const call = callFromStatement(s)
   const kind = ts.isReturnStatement(s) ? 'return' : 'action'
-  const stepLabel = authoredStepLabel(call)
+  const stepLabel = authoredStepLabel(call, context)
   if (stepLabel !== undefined) return { kind, label: stepLabel }
   const callee = call?.expression
   const method = callee && ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined
@@ -91,7 +92,7 @@ export function flowLabel(s: ts.Statement, node: ReadableNode): ReadableFlowLabe
 export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context: SemanticContext, node: ReadableNode, resolve: ResolveSuiteHelper): string | undefined {
   const call = callFromStatement(s)
   const callee = call?.expression
-  if (authoredStepLabel(call) !== undefined) return flow.label
+  if (authoredStepLabel(call, context) !== undefined) return flow.label
   // A qualified matcher (not/resolves/rejects/custom modifiers) has different
   // semantics. Keep the chain and arguments intact unless its form is known.
   if (flow.kind === 'check' && call && callee && ts.isPropertyAccessExpression(callee)
@@ -99,8 +100,6 @@ export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context:
   if (flow.kind === 'check' && call && callee && ts.isPropertyAccessExpression(callee) && ts.isCallExpression(callee.expression)) {
     const left = callee.expression.arguments[0], right = call.arguments[0]
     if (!left) return 'Check ' + call.getText()
-    const actual = ts.isPropertyAccessExpression(left) && left.name.text === 'length'
-      ? subject(left.expression) + ' length' : subject(left)
     const matcher = callee.name.text
     if (!right) {
       const predicates: Record<string, string> = { toBeTruthy: 'is truthy', toBeFalsy: 'is falsy',
@@ -110,21 +109,25 @@ export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context:
       return predicate ? 'Check ' + left.getText() + ' ' + predicate : 'Check ' + call.getText()
     }
     if (call.arguments.length > 1) return 'Check ' + call.getText()
-    if (ts.isPropertyAccessExpression(left) && left.name.text === 'elapsedMs' && ts.isNumericLiteral(right) && matcher === 'toBeLessThan') {
-      const ms = Number(right.text)
-      const duration = ms < 1000 ? ms + ' ms' : ms / 1000 + (ms === 1000 ? ' second' : ' seconds')
-      return 'Check response time is under ' + duration
-    }
-    const http = actual === 'status' && /\b(GET|POST|PUT|PATCH|DELETE|HTTP)\b/.test(callee.expression.arguments[1]?.getText() ?? '')
-    const label = http ? 'HTTP status' : ts.isCallExpression(left) || ts.isElementAccessExpression(left) ? left.getText() : actual
+    const origin = valueOrigin(left, context, resolve)
+    const label = origin === 'http-status' ? 'HTTP status' : origin === 'duration' ? 'elapsed time' : left.getText()
+    const ms = origin === 'duration' ? numericBound(right, context, resolve) : undefined
+    const bound = ms !== undefined && Number.isFinite(ms) ? durationText(ms) : expectedValue(right)
+    if (matcher === 'toContain') return 'Check ' + left.getText() + ' contains ' + expectedValue(right)
     if (matcher === 'toBe' || matcher === 'toEqual') {
-      if (ts.isCallExpression(right) && right.expression.getText() === 'expect.any' && right.arguments.length === 1 && ts.isIdentifier(right.arguments[0]))
-        return 'Check ' + label + ' is a ' + subject(right.arguments[0])
-      return 'Check ' + label + ' is ' + expectedValue(right)
+      if (ts.isCallExpression(right) && ts.isPropertyAccessExpression(right.expression) && right.expression.name.text === 'any'
+        && ts.isIdentifier(right.expression.expression) && ts.isIdentifier(callee.expression.expression)
+        && right.expression.expression.text === callee.expression.expression.text && right.arguments.length === 1) {
+        const constructor = right.arguments[0]
+        if (ts.isIdentifier(constructor) && ['String', 'Number', 'Boolean', 'Function', 'Symbol', 'BigInt'].includes(constructor.text)
+          && !context.checker.getSymbolAtLocation(constructor))
+          return 'Check ' + label + ' is a ' + constructor.text.toLowerCase()
+      }
+      return 'Check ' + label + ' is ' + bound
     }
     const comparison: Record<string,string> = { toBeGreaterThan:'is greater than',toBeGreaterThanOrEqual:'is at least',
       toBeLessThan:'is under',toBeLessThanOrEqual:'is at most' }
-    if (comparison[matcher]) return 'Check ' + label + ' ' + comparison[matcher] + ' ' + expectedValue(right)
+    if (comparison[matcher]) return 'Check ' + label + ' ' + comparison[matcher] + ' ' + bound
     return 'Check ' + left.getText() + ' with ' + matcher + '(' + call.arguments.map(a => a.getText()).join(', ') + ')'
   }
   if (ts.isIfStatement(s)) {
@@ -135,11 +138,7 @@ export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context:
       const relation = operators[condition.operatorToken.getText()]
       if (relation) {
         const left = condition.left, right = condition.right
-        // Keep qualifiers when both operands have the same property name.
-        const readableLeft = ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)
-          && ts.isIdentifier(right) && /^[A-Z][A-Z_0-9]+$/.test(right.text)
-        return 'Check whether ' + (readableLeft ? subject(left) : left.getText()) + ' ' + relation + ' '
-          + (readableLeft ? words(right.text) : expectedValue(right))
+        return 'Check whether ' + left.getText() + ' ' + relation + ' ' + expectedValue(right)
       }
     }
     return 'Check whether ' + condition.getText() + ' is truthy'
@@ -150,19 +149,16 @@ export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context:
     if (verb === 'FETCH') return (flow.kind === 'return-io' ? 'Return response from ' : 'Fetch ') + call.getText()
     return (flow.kind === 'return-io' ? 'Return response from ' : 'Send ') + verb + (route ? ' ' + route : ' request')
   }
-  if (call && callee && ts.isIdentifier(callee) && callee.text === 'call' && call.arguments[0]) return 'Call ' + subject(call.arguments[0])
   if (ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
     const {left,right} = s.expression
-    const time = right.getText().match(/^new Date\(Date\.now\(\)\s*-\s*(\d+)\)\.toISOString\(\)$/)
-    if (time) {
-      const ms = Number(time[1])
-      const duration = ms < 1000 ? ms + ' ms' : ms / 1000 + (ms === 1000 ? ' second' : ' seconds')
-      return 'Set ' + subject(left).replace(/ iso$/, ' time') + ' to ' + duration + ' ago'
-    }
+    const offset = isoTimeOffset(right, context)
+    if (offset !== undefined) return 'Set ' + left.getText() + ' to the ISO timestamp ' + durationText(offset) + ' ago'
   }
   if (node.kind === 'group' && node.origin === 'helper' && call && callee) {
     const args = call.arguments.map(a => a.getText()).join(', ')
-    return 'Call ' + callee.getText() + (args.length <= 38 ? '(' + args + ')' : '')
+    const first = call.arguments[0]?.getText()
+    const preview = args.length <= 38 ? args : first && first.length <= 28 && call.arguments.length > 1 ? first + ', …' : '…'
+    return 'Call ' + callee.getText() + '(' + preview + ')'
   }
   return statementCaption(s, context, resolve)
 }

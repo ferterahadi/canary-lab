@@ -32,6 +32,12 @@ export function foldedTopology(section: FlowSection, collapsed: readonly string[
   const owners = new Map<string, string>()
   function visit(node: ReadableNode, owner?: string): number {
     if (owner) owners.set(node.id, owner)
+    for (const part of node.flow?.evaluation?.nodes ?? []) {
+      if (owner) owners.set(part.id, owner)
+      else if (part.id !== node.id && collapsed.includes(node.id)) owners.set(part.id, node.id)
+    }
+    if (owner && node.flow?.disposal) owners.set(node.flow.disposal.id, owner)
+    if (node.flow?.resources) return node.flow.resources.reduce((n, item) => n + visit(item, owner), 0)
     if (node.kind === 'leaf' || (node.kind === 'group' && node.origin === 'helper')) return 1
     const children = node.kind === 'branch' ? node.paths.flatMap(path => path.children) : node.children
     const next = owner ?? (collapsed.includes(node.id) ? node.id : undefined)

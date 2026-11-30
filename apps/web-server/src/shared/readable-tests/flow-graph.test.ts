@@ -104,7 +104,7 @@ it('routes continue through the increment, break past the loop, and switch fallt
   expect(doWhile.edges.find(e=>e.from===doWhile.entry)?.to).toBe(onLine(doWhile,3).id)
 })
 
-it('keeps repeated calls distinct, bounds recursion and preserves declarations, callbacks and unsupported jumps', () => {
+it('keeps repeated calls distinct, bounds recursion and preserves declarations, callbacks and labeled jumps', () => {
   const file = 'probe.spec.ts'
   const source = `function again() { again() }
 test('probe', async () => {
@@ -128,9 +128,9 @@ test('probe', async () => {
   expect(g.boxes.some(box=>box.label==='Raise error')).toBe(false)
   const ret = g.boxes.find(box=>box.label==='Return')!
   expect(next(g,ret,'return')).toEqual(onLine(g,8))
-  const jump = onLine(g,9)
-  expect(jump.reason).toBeTruthy()
-  expect(g.edges.filter(e=>e.from===jump.id)).toHaveLength(0)
+  const jump = g.boxes.find(b => b.label === 'break outer')!
+  expect(jump.range?.startLine).toBe(9)
+  expect(next(g, jump, 'break').id).toBe(g.exit)
 })
 
 it('keeps unawaited helpers, generators and detached step bodies out of the synchronous path', () => {

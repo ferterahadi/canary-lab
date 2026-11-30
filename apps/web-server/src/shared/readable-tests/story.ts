@@ -1490,7 +1490,7 @@ export function storyCandidates(
       const callback = sourceCallbackCall(statement)
       if (callback) {
         const flow = sourceCallbackCandidate(statement, callback, path, options)
-        const authored = authoredStep(statement)
+        const authored = authoredStep(statement, completeContext)
         if (authored) {
           flow.text = `${authored.label}. ${flow.text}`
           flow.spans = storySpans(flow.text, variablePhrases(statement, flow.text, aliases), true)
@@ -1610,7 +1610,7 @@ export function storyCandidates(
       return flow ? [flow] : []
     }
 
-    const step = authoredStep(statement)
+    const step = authoredStep(statement, completeContext)
     if (step) {
       // The authored label is the concise action. Keep nested setup and checks,
       // but do not repeat every implementation action underneath it.

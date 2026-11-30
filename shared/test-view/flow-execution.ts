@@ -57,16 +57,21 @@ export interface FlowOverlay {
   reason?: string
 }
 
+export function matchedRecordedCase(graph: TestFlowGraph | undefined, attempt: FlowAttempt) {
+  const first = attempt.events[0]
+  const source = first?.type === 'test-begin' && parseSourceLocation(first.test.location)
+  if (source && graph?.schemaVersion === 1 && graph.origin.kind === 'recorded-run' && graph.origin.runId === attempt.runId
+    && graph.case.file === source.file && graph.case.line === Number(source.line) && graph.case.title === first.test.title) return first
+}
+
 /** Fold one authoritative attempt. A step end records an observation, never
  * a predicate's value. An uninstrumented branch cannot acquire an outcome. */
 export function projectFlowAttempt(graph: TestFlowGraph | undefined, attempt: FlowAttempt, live: boolean): FlowOverlay {
   const overlay: FlowOverlay = { sections: new Map(), unavailable: 0, incomplete: false }
-  const first = attempt.events[0]
-  const source = first?.type === 'test-begin' && parseSourceLocation(first.test.location)
-  if (!source || graph?.schemaVersion !== 1 || graph.origin.kind !== 'recorded-run' || graph.origin.runId !== attempt.runId
-    || graph.case.file !== source.file || graph.case.line !== Number(source.line) || graph.case.title !== first.test.title
-    || !first.flow?.revision || graph.revisions[source.file] !== first.flow.revision) {
-    overlay.reason = 'This attempt has no matching recorded source revision.'
+  const first = matchedRecordedCase(graph, attempt)
+  if (!graph || !first?.flow?.revision || graph.revisions[graph.case.file] !== first.flow.revision) {
+    overlay.reason = first && !first.flow?.revision ? 'Source revision was not recorded. Step execution highlights are unavailable.'
+      : 'This attempt has no matching recorded source revision.'
     return overlay
   }
   const byLocation = new Map<string, Target[]>()

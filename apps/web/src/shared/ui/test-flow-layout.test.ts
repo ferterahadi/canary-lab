@@ -73,7 +73,8 @@ it('places wrapped steps at their measured heights and leaves the error label ou
   const { topology } = foldedTopology({ id: 'test', label: 'Overview', nodes })
   for (const sidebar of [true, false]) {
     const chart = diagramLayout(nodes, topology, sidebar, new Map([['a', 96]]))
-    const first = chart.nodes.find(n => n.id === 'a')!, next = chart.nodes.find(n => n.id === 'b')!
+    const first = chart.nodes.find(n => n.id === 'a')!
+    const next = chart.nodes.find(n => n.id === 'b')!
     expect(first.height).toBe(96)
     expect(next.y - next.height / 2).toBeGreaterThan(first.y + first.height / 2)
     expect(chart.rail!.labelX).toBeGreaterThan(first.x + first.width / 2)

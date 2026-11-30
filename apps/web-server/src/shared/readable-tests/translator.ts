@@ -1,6 +1,9 @@
 import { buildTestFlowGraph, type GraphOrigin } from '../../../../../shared/test-view/flow-graph'
+import { declarationFlow, generatorStep, operation, resourceAcquisition } from './language-statements'
+import { expressionFlow } from './expression-flow'
 import { renderExpression } from './expression'
 import { literalData, returnedData } from './reader-literal-data'
+import { readerArguments } from './reader-arguments'
 import { isSourceOnly } from './reader-statement-caption'
 import { flowLabel, readerCaption } from './flow-label'
 import { unwrapExpression } from '../unwrap-expression'
@@ -84,6 +87,7 @@ export interface ReadableTestAstInput {
 }
 
 interface TranslationContext {
+  dynamicScope?: boolean
   captionResolver?: ResolveSuiteHelper
   revisions?: Record<string, string>
   resolveHelper?: ResolveSuiteHelper
@@ -473,7 +477,7 @@ function waitsForCall(statement: ts.Statement): boolean {
 
 function deferredCall(statement: ts.Statement, source: ReadableSource, path: number[], context: TranslationContext, reason: string) {
   const leaf = controlledLeaf(statement, source, path, context)
-  leaf.flow = { ...flowLabel(statement, leaf), boundary: 'callback', reason }
+  leaf.flow = { ...flowLabel(statement, leaf, context.semanticContext), boundary: 'callback', reason }
   return leaf
 }
 
@@ -507,7 +511,7 @@ function translateSupportedStatement(
     return translateLoopStatement(statement, path, context)
   }
 
-  const step = authoredStep(statement)
+  const step = authoredStep(statement, context.semanticContext)
   if (step) {
     if (context.revisions && !waitsForCall(statement))
       return deferredCall(statement, source, path, context, 'Step completion is not awaited')
@@ -573,7 +577,7 @@ function translateSupportedStatement(
       id: stableNodeId(source, path),
       kind: 'group',
       origin: 'helper',
-      implementation: { source: definition, story, ...(context.revisions && { arguments: invocation!.arguments.map(arg => arg.getText()) }) },
+      implementation: { source: definition, story, ...(context.revisions && readerArguments(invocation!, context.semanticContext, context.resolveHelper)) },
       text,
       english,
       fidelity: 'derived',
@@ -592,7 +596,7 @@ function containsThrowingExpression(node: ts.Node): boolean {
   return ts.forEachChild(node, child => containsThrowingExpression(child) || undefined) ?? false
 }
 
-function attachGraphFacts(statement: ts.Statement, node: ReadableNode) {
+function attachGraphFacts(statement: ts.Statement, node: ReadableNode, context: SemanticContext) {
   const flow = node.flow!
   const call = callFromStatement(statement)
   const declaration = ts.isFunctionDeclaration(statement) || (ts.isVariableStatement(statement)
@@ -601,12 +605,12 @@ function attachGraphFacts(statement: ts.Statement, node: ReadableNode) {
   const callback = call?.arguments.some(arg => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))
   if (declaration) flow.boundary = 'declaration'
   else if (callback) flow.boundary = 'callback'
-  if (callback && node.kind === 'leaf' && authoredStepLabel(call) === undefined)
+  if (callback && node.kind === 'leaf' && authoredStepLabel(call, context) === undefined)
     flow.reason = 'Callback execution depends on the callee'
   if (call && ts.isIdentifier(call.expression) && node.kind === 'leaf')
     flow.reason ??= 'Helper definition unavailable or expansion limit reached'
   if (ts.isLabeledStatement(statement) || ts.isWithStatement(statement)) flow.kind = 'opaque'
-  if (call && node.kind === 'leaf' && flow.kind === 'action' && !authoredStepLabel(call)
+  if (call && node.kind === 'leaf' && flow.kind === 'action' && !authoredStepLabel(call, context)
     && !node.english?.semanticCategories?.length) flow.reason ??= 'Callee implementation unavailable'
   if (flow.kind === 'opaque') flow.reason = 'Control transfer requires source inspection'
   // A compound statement's children own their exceptions. Its condition can
@@ -625,16 +629,71 @@ function translateStatement(
 ): ReadableNode {
   const source = sourceFor(statement, context.sourceFile, context.file, context.lineOffset, !!context.revisions)
   try {
+    const id = stableNodeId(source, path)
+    const at = (n: ts.Node) => sourceFor(n, context.sourceFile, context.file, context.lineOffset, true)
+    if (context.revisions) {
+      const declaration = declarationFlow(statement, id, at, (s, i) => translateStatement(s, [...path, i], context),
+        !!context.semanticContext.preserveConstEnums)
+      if (declaration) return declaration
+      const suspension = generatorStep(statement, id, at, containsThrowingExpression)
+      if (suspension) return suspension
+      if (ts.isLabeledStatement(statement) || ts.isWithStatement(statement)) {
+        const dynamic = ts.isWithStatement(statement)
+        const text = dynamic ? 'Enter dynamic scope of ' + statement.expression.getText() : 'Enter labeled statement ' + statement.label.text
+        const child = dynamic ? { ...context, dynamicScope:true, resolveHelper: () => undefined, captionResolver: () => undefined } : context
+        return { id, kind:'group', source, fidelity:'derived', text, flow:{kind:'action', label:text, caption:text,
+          ...(dynamic ? {mayThrow:true, reason:'Unqualified names may resolve on the runtime object or the enclosing scope'} : {statementLabel:statement.label.text})},
+          children:[translateStatement(statement.statement, [...path, 0], child)] }
+      }
+      if (context.dynamicScope && ts.isExpressionStatement(statement)) {
+        const text = 'Evaluate ' + statement.expression.getText() + ' with dynamic name lookup'
+        const step = operation(id, source, text, true)
+        step.flow!.reason = 'The runtime object determines name resolution'
+        return step
+      }
+    }
     const node = translateSupportedStatement(statement, path, context, source)
     if (context.resolveHelper) {
-      node.flow ??= flowLabel(statement, node)
+      node.flow ??= flowLabel(statement, node, context.semanticContext)
       if (context.revisions) {
         const values = literalData(statement, context.semanticContext.checker)
         if (values) node.flow.values = values
         const caption = values?.caption ?? readerCaption(statement, node.flow, context.semanticContext, node, context.captionResolver ?? context.resolveHelper)
         if (caption) node.flow.caption = caption.replace(/\r?\n\s*/g, ' ')
         if (isSourceOnly(statement)) node.flow.sourceOnly = true
-        attachGraphFacts(statement, node)
+        attachGraphFacts(statement, node, context.semanticContext)
+        const plan = expressionFlow(statement, node.id, n => sourceFor(n, context.sourceFile, context.file, context.lineOffset, true), containsThrowingExpression)
+        if (plan) node.flow.evaluation = plan
+        if ((ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) && statement.label) {
+          node.flow.kind = ts.isBreakStatement(statement) ? 'break' : 'continue'
+          node.flow.transferLabel = statement.label.text
+          delete node.flow.reason
+        }
+        if (node.kind === 'loop') {
+          const labels: string[] = []
+          let parent = statement.parent
+          while (ts.isLabeledStatement(parent)) { labels.push(parent.label.text); parent = parent.parent }
+          if (labels.length) node.flow.iterationLabels = labels
+        }
+        const binding = ts.isVariableStatement(statement) ? statement.declarationList
+          : ts.isForOfStatement(statement) && ts.isVariableDeclarationList(statement.initializer) ? statement.initializer : undefined
+        if (binding && (binding.flags & ts.NodeFlags.Using)) {
+          const async = (binding.flags & ts.NodeFlags.AwaitUsing) === ts.NodeFlags.AwaitUsing
+          const declarations = binding.declarations
+          if (node.kind === 'loop') {
+            node.children.unshift(resourceAcquisition(declarations[0], id + '/iteration', async, at))
+          } else if (declarations.length === 1) {
+            return resourceAcquisition(declarations[0], id, async, at)
+          } else {
+            // Keep all registrations in the enclosing lexical scope.
+            node.flow.resources = declarations.map((d, i) => resourceAcquisition(d, id + '/acquire-' + i, async, at))
+          }
+        }
+        if (node.flow.reason === 'Generator body runs when its iterator advances') {
+          const call = callFromStatement(statement)!
+          const target = ts.isVariableStatement(statement) ? statement.declarationList.declarations[0]?.name.getText() : undefined
+          node.flow.caption = 'Create ' + (target ? target + ' as ' : '') + 'an iterator from ' + call.getText()
+        }
       }
     }
     return node
@@ -737,7 +796,7 @@ export function reviewStories(file: string, source: string, semanticRules?: Read
     const node = translateStatement(statement, [index], graphContext)
     const object = outline?.steps.find(step => step.source.startLine === node.source.startLine &&
       step.kind === 'flow' && step.flowKind === 'scope' && step.text.startsWith('Define '))
-    if (object?.kind !== 'flow') return node
+    if (!ts.isVariableStatement(statement) || object?.kind !== 'flow' || node.flow?.evaluation || node.flow?.disposal || node.flow?.resources) return node
     return { kind: 'group', id: node.id, fidelity: node.fidelity, text: object.text, source: node.source,
       flow: { kind: 'action', label: object.text }, children: object.children.map(field => ({
         kind: 'leaf', role: 'action', id: field.id, text: field.text, fidelity: field.fidelity, source: field.source,
@@ -860,6 +919,7 @@ function readerNavigation(body: ts.Block | ts.SourceFile, root: TranslationConte
   function collect(block: ts.ConciseBody | ts.SourceFile, context: TranslationContext, displayStart = block.getStart(context.sourceFile)): ReaderCall[] {
     const calls: ReaderCall[] = []
     function visit(node: ts.Node) {
+      if (ts.isWithStatement(node)) { visit(node.expression); return }
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
         const name = node.expression
         const helper = resolve(name, context.semanticContext)
@@ -886,6 +946,11 @@ function readerNavigation(body: ts.Block | ts.SourceFile, root: TranslationConte
               const display = { ...child, captionResolver: resolve, resolveHelper: () => undefined }
               if (ts.isBlock(helper.body)) {
                 def.nodes = helper.body.statements.map((s, i) => translateStatement(s, [i], display))
+                if (ts.isFunctionLike(fn) && 'asteriskToken' in fn && fn.asteriskToken) {
+                  const paused = operation(id + '/initial', sourceFor(fn.asteriskToken, sf, file, 1, true), 'Iterator waits for its first advance')
+                  paused.flow!.suspension = 'initial'
+                  def.nodes.unshift(paused)
+                }
                 def.story = translateStory(helper.body.statements, display, true)
               } else {
                 const value = sourceFor(helper.body, sf, file, 1, true)
@@ -908,7 +973,7 @@ function readerNavigation(body: ts.Block | ts.SourceFile, root: TranslationConte
             const direct = ts.isExpressionStatement(parent) || ts.isReturnStatement(parent) ||
               (ts.isVariableDeclaration(parent) && parent.initializer === outer) ||
               (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === outer)
-            calls.push({ name: name.text, arguments: node.arguments.map(arg => arg.getText()), ...(direct && {direct}), line: at.line + 1, column: at.character + 1, contentColumn: prefix.length, target: id })
+            calls.push({ name: name.text, ...readerArguments(node, context.semanticContext, resolve), ...(direct && {direct}), line: at.line + 1, column: at.character + 1, contentColumn: prefix.length, target: id })
           }
         }
       }

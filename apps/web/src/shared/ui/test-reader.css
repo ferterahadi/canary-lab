@@ -238,12 +238,23 @@
 }
 .reader-chart .cl-flow-node > .diagram-label { display: block; flex: none; max-width: 100%; text-wrap: pretty; -webkit-line-clamp: unset; }
 .reader-chart .diagram-label span { display: inline; overflow: visible; -webkit-line-clamp: unset; }
+.reader-chart div.cl-flow-node { position: relative; }
+.reader-chart .flow-box-action { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.reader-chart .flow-box-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.reader-chart div.cl-flow-node > .diagram-label { position: relative; pointer-events: none; }
+.reader-chart .flow-call-link {
+  display: inline; pointer-events: auto; padding: 0; color: var(--diagram-link); font: inherit;
+  text-decoration: underline dotted; text-underline-offset: 2px; overflow-wrap: anywhere;
+}
+.reader-chart .flow-call-link:is(:hover,:focus-visible) { text-decoration-style: solid; }
+.reader-chart .diagram-label .flow-call-sites { display: flex; flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; }
 .reader-chart .diagram-verb,.reader-chart .diagram-label small { color: var(--diagram-link); }
 .reader-chart [data-shape=decision] .diagram-verb { color: var(--code-keyword); }
 .reader-chart .diagram-measure { white-space: nowrap; }
 .reader-chart :is(.diagram-number,.diagram-string) { font: 550 .96em/1 var(--font-mono); }
 .reader-chart .diagram-number { color: color-mix(in srgb,var(--code-number) var(--diagram-syntax-weight),var(--text-primary)); }
 .reader-chart .diagram-string { color: color-mix(in srgb,var(--code-string) var(--diagram-syntax-weight),var(--text-primary)); }
+.reader-chart .diagram-keyword { color: color-mix(in srgb,var(--code-keyword) var(--diagram-syntax-weight),var(--text-primary)); }
 .reader-chart [data-helper=true] .diagram-label { text-decoration: underline dotted var(--diagram-link); text-underline-offset: 2px; }
 .reader-chart [data-helper=true]:is(:focus-within,:hover) .diagram-label { text-decoration-style: solid; }
 .reader-chart .cl-flow-shape[data-shape=decision] .cl-flow-node { padding-inline: 20%; }
@@ -311,7 +322,7 @@
 }
 .reader-chart [data-compact] [data-helper=true] .cl-flow-node { padding-right: 37px; }
 .reader-chart [data-compact] .diagram-label { text-wrap: wrap; }
-.reader-chart [data-compact] .diagram-verb { color: inherit; font-weight: 640; }
+.reader-chart [data-compact] .diagram-verb { font-weight: 640; }
 .reader-chart [data-compact] [data-helper] .diagram-label {
   text-decoration-color: color-mix(in srgb, var(--diagram-link) 74%, transparent);
   text-underline-offset: 3px;

@@ -10,15 +10,15 @@ import { canonicalKindName } from './syntax-kinds'
 
 export class UnsupportedSyntaxKindError extends Error {
   readonly kindName: string
-  constructor(kindName: string) {
+  constructor(kindName: string, readonly sourceNode?: ts.Node) {
     super(`UNSUPPORTED_SYNTAX_KIND: ${kindName}`)
     this.name = 'UnsupportedSyntaxKindError'
     this.kindName = kindName
   }
 }
 
-function unsupported(kind: ts.SyntaxKind): never {
-  throw new UnsupportedSyntaxKindError(canonicalKindName(kind))
+function unsupported(node: ts.Node): never {
+  throw new UnsupportedSyntaxKindError(canonicalKindName(node.kind), node)
 }
 
 // ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@ function binaryEnglish(node: ts.BinaryExpression): EnglishNode {
     ])
   }
   const phrase = BINARY_OPERATOR_PHRASES.get(operator)
-  if (!phrase) unsupported(operator)
+  if (!phrase) unsupported(node.operatorToken)
   return seq('binary', [operandEnglish(node.left), atom('operator', phrase), operandEnglish(node.right)])
 }
 
@@ -273,7 +273,7 @@ function objectMemberEnglish(member: ts.ObjectLiteralElementLike): EnglishNode {
       // The public type is exhaustive, but factory-created or future compiler
       // nodes can still reach this runtime boundary. Keep the explicit error
       // contract without widening the normal caller type.
-      unsupported((member as ts.Node).kind)
+      unsupported(member)
   }
 }
 
@@ -473,7 +473,7 @@ export function expressionEnglish(node: ts.Expression): EnglishNode {
     case ts.SyntaxKind.JsxFragment:
       return jsxEnglish(node as ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)
     default:
-      unsupported(node.kind)
+      unsupported(node)
   }
 }
 
@@ -838,7 +838,7 @@ export function statementEnglish(node: ts.Statement): EnglishNode {
         { label: 'export as the global namespace', child: nameAtom((node as ts.NamespaceExportDeclaration).name.text) },
       ])
     default:
-      unsupported(node.kind)
+      unsupported(node)
   }
 }
 
@@ -988,7 +988,7 @@ function classMemberEnglish(member: ts.ClassElement): EnglishNode {
     case ts.SyntaxKind.SemicolonClassElement:
       return atom('empty-member', 'an empty class member')
     default:
-      unsupported(member.kind)
+      unsupported(member)
   }
 }
 
@@ -1094,7 +1094,7 @@ function typeMemberEnglish(member: ts.TypeElement): EnglishNode {
     case ts.SyntaxKind.SetAccessor:
       return accessorEnglish(member as ts.AccessorDeclaration)
     default:
-      unsupported(member.kind)
+      unsupported(member)
   }
 }
 
@@ -1508,7 +1508,7 @@ export function typeEnglish(node: ts.TypeNode): EnglishNode {
       return clause('import-type', segments)
     }
     default:
-      unsupported(node.kind)
+      unsupported(node)
   }
 }
 

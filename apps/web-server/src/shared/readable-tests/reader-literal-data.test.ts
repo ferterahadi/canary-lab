@@ -18,7 +18,7 @@ it('keeps parameter declarations separate from each invocation, including a nest
   const first = t.nodes[0]
   expect(first.kind === 'group' && first.implementation?.arguments).toEqual(["'first'"])
   const flow = first.kind === 'group' ? first.children[0].flow : undefined
-  expect(flow?.caption).toBe('Return category STANDARD with one TEXT component')
+  expect(flow?.caption).toBe("Return category 'STANDARD' with one item in components (type 'TEXT')")
   expect(flow?.values?.rows).toContainEqual(['name', 'name'])
 })
 
@@ -32,10 +32,10 @@ const cases = [
 ]
 for (const [input, message] of cases) submit(input, message)`)
   const flow = t.nodes[1].flow!
-  expect(flow.caption).toBe('Pair 4 input variations with messages')
+  expect(flow.caption).toBe('Prepare 4 cases pairing input with message')
   expect(t.story?.steps.map(s => s.text)).toContain(flow.caption)
   expect(flow.values).toMatchObject({ total: 4, columns: ['Changes from valid', 'message'],
-    rows: [["name = 'BAD'", 'Invalid'], ['parts = an empty list', 'Empty'], ["parts = [BODY (text = 'x' repeated 1025 times)]", 'Too long'], ['No overrides', 'OK']] })
+    rows: [["name = 'BAD'", 'Invalid'], ['parts = an empty list', 'Empty'], ["parts = [{type = 'BODY', text = 'x' repeated 1025 times}]", 'Too long'], ['No overrides', 'OK']] })
   expect(t.nodes[1].source.snippet).toContain('repeat(1025)')
 })
 
@@ -46,4 +46,11 @@ const merged = [...left, item, ...right, last]`)
   expect(t.nodes[1].flow?.values).toMatchObject({ caption: 'Prepare 4 pairs for pairs', columns: ['First value', 'Second value'] })
   expect(t.nodes[1].flow?.values?.rows.slice(0, 2)).toEqual([['1', 'result'], ['2', 'f()']])
   expect(t.nodes[2].flow?.caption).toBe('Build merged from 4 source entries')
+})
+
+it('uses the actual field names of a returned record and keeps multiple possible tags neutral', () => {
+  const first = read('box(input)', "function box(id) { return { id, family: 'A', rows: [{ kind: 'B', id }] } }").nodes[0]
+  expect(first.kind === 'group' && first.children[0].flow?.caption).toBe("Return family 'A' with one item in rows (kind 'B')")
+  const second = read('box(input)', "function box(id) { return { id, family: 'A', color: 'red', rows: [{ kind: 'B' }] } }").nodes[0]
+  expect(second.kind === 'group' && second.children[0].flow?.caption).toBe('Return an object with 4 fields')
 })

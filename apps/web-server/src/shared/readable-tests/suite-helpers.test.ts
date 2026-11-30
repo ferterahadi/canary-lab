@@ -13,6 +13,31 @@ function extract(source: string) {
   return extractTestsFromSource(path.join(dir, 'probe.spec.ts'), source, undefined, suiteHelperResolver(dir)).tests[0].readable.nodes
 }
 
+it('relates immutable literal arguments and a single title substitution to their exact bindings', () => {
+  fs.writeFileSync(path.join(dir, 'settings.ts'), "export const route = '/entries'")
+  const source = [
+    "import { route as endpoint } from './settings'",
+    "const reason = 'Already present'",
+    "let mutable = 1",
+    "function check(...args) {}",
+    "for (const item of items) {",
+    '  test(`validate ${item} now`, () => {',
+    "    check(endpoint, reason, item, mutable, lookup())",
+    "    { const item = read(); check(item) }",
+    "  })",
+    '  test(`validate ${item} / ${item}`, () => { check(item) })',
+    "}",
+  ].join('\n')
+  const [one, ambiguous] = extractTestsFromSource(path.join(dir, 'inputs.spec.ts'), source, undefined,
+    suiteHelperResolver(dir), { kind: 'recorded-run', runId: 'example' }).tests
+  const hints = { 0: { kind: 'constant', literal: '"/entries"' }, 1: { kind: 'constant', literal: '"Already present"' },
+    2: { kind: 'title', prefix: 'validate ', suffix: ' now' } }
+  expect(one.readable.navigation?.calls[0].argumentHints).toEqual(hints)
+  expect(one.readable.nodes[0]).toMatchObject({ implementation: { argumentHints: hints } })
+  expect(one.readable.navigation?.calls.at(-1)?.argumentHints).toBeUndefined()
+  expect(ambiguous.readable.navigation?.calls[0].argumentHints).toBeUndefined()
+})
+
 it('resolves the bound import through a local helper and retains the definition file, lines and exit', () => {
   const helper = path.join(dir, 'health.ts')
   fs.writeFileSync(helper, [
@@ -76,4 +101,27 @@ it('derives an object caption from the helper in the inspected revision', () => 
   expect(caption()).toBe('Prepare the request body for PUT /items.')
   fs.writeFileSync(helper, "import { expect } from '@playwright/test'; export function send(input) { expect(result).toMatchObject(input) }")
   expect(caption()).toBe('Define the fields the assertion expects.')
+})
+
+it('resolves nested calls to destructured CommonJS exports and honors shadowing and module boundaries', () => {
+  const root = path.join(dir, 'suite')
+  fs.mkdirSync(root)
+  fs.writeFileSync(path.join(dir, 'foreign.cjs'), 'exports.read = function read() { return 99 }')
+  fs.symlinkSync(path.join(dir, 'foreign.cjs'), path.join(root, 'escape.cjs'))
+  const helpers = path.join(root, 'library.cjs')
+  fs.writeFileSync(helpers, 'function score(values) { return values.length }\nmodule.exports = { score }')
+  const file = path.join(root, 'orchard.spec.ts')
+  const source = [
+    "const {score: rank} = require('./library.cjs')",
+    "const {read} = require('./escape.cjs')",
+    'const {missing} = require(moduleName)',
+    "test('sample', () => {",
+    '  expect(rank(pick())).toEqual(3); read(); missing()',
+    "  { const require = customLoader; const {score} = require('./library.cjs'); score() }",
+    "  { let {score} = require('./library.cjs'); score() }",
+    '})',
+  ].join('\n')
+  const test = extractTestsFromSource(file, source, undefined, suiteHelperResolver(root), { kind: 'working-tree' }).tests[0]
+  expect(test.readable.navigation?.calls).toMatchObject([{ name: 'rank', line: 5, arguments: ['pick()'] }])
+  expect(test.readable.navigation?.definitions).toMatchObject([{ source: { file: helpers, startLine: 1 } }])
 })

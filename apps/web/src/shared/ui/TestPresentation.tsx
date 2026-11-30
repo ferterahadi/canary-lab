@@ -1,5 +1,5 @@
 import type { FlowRange } from '@shared/test-view/flow-graph'
-import { projectFlowAttempt, type FlowAttempt, type FlowVisit } from '@shared/test-view/flow-execution'
+import { matchedRecordedCase, projectFlowAttempt, type FlowAttempt, type FlowVisit } from '@shared/test-view/flow-execution'
 import type { FlowInspection } from '../lib/workspace-view-state'
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { parseSourceLocation } from '@shared/lib/source-location'
@@ -223,8 +223,10 @@ function SinglePresentation(props: TestPresentationSingleProps) {
     }}>{picked || pinnedAttempt ? 'Follow run' : 'Pause following'}</button>}
   </div>
   const helper = section.id !== 'test'
+  const recordedCase = attempt && matchedRecordedCase(props.test.readable.graph, attempt)
   const latestFailure = attempt === latest && attempt?.status === 'failed' && !overlay?.reason && props.executionHighlight?.kind === 'failed'
   if (reader) return <SidebarTestReader inlineGraph={props.inlineGraph} test={props.test} file={props.sourceFile} section={section} sections={sections}
+    recordedTitle={recordedCase && (!recordedCase.flow?.revision || recordedCase.flow.revision === props.test.readable.graph?.revisions[props.test.readable.graph.case.file]) ? recordedCase.test.title : undefined}
     overviewLabel={props.overviewLabel} inspection={inspection} change={change} controls={attempt || props.attempts || props.runningLocation ? picker : undefined}
     checks={checks} visits={overlay?.sections.get(section.id)} active={active?.section === section ? active.node.id : undefined}
     execution={!helper && (!props.attempts || latestFailure) && props.executionHighlight ? {kind:props.executionHighlight.kind,
