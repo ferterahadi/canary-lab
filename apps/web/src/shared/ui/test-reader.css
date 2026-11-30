@@ -270,13 +270,13 @@
 .cl-reader-modal .source-editor .source-call { text-decoration-color: var(--diagram-link); text-underline-offset: 3px; }
 /* Rounded step cards, a continuous execution path and one shared failure rail. */
 .cl-reader-modal .test-reader.full {
-  --flow-wire: color-mix(in srgb, var(--diagram-text) 68%, var(--diagram-paper));
-  --flow-side: color-mix(in srgb, var(--diagram-text) 52%, var(--diagram-paper));
   border-radius: calc(var(--radius-xl) + 3px);
 }
 .cl-reader-modal :is(.cl-flow-sheet,.source-editor) { border-radius: var(--radius-xl); }
 .cl-reader-modal .dialog-toolbar .cl-lang-switch { border-radius: var(--radius-lg); }
 .reader-chart .cl-flow-sheet {
+  --flow-wire: color-mix(in srgb, var(--diagram-text) 68%, var(--diagram-paper));
+  --flow-side: color-mix(in srgb, var(--diagram-text) 52%, var(--diagram-paper));
   background-image: radial-gradient(circle, color-mix(in srgb, var(--diagram-text) 10%, transparent) .65px, transparent .85px);
   background-size: 16px 16px;
 }
@@ -438,8 +438,6 @@
 
 .test-reader.slim .cl-flow-size { display: none; }
 .test-reader.slim .cl-flow-sheet {
-  --flow-wire: color-mix(in srgb, var(--diagram-text) 68%, var(--diagram-paper));
-  --flow-side: color-mix(in srgb, var(--diagram-text) 52%, var(--diagram-paper));
   height: 60dvh;
   max-height: 60dvh;
   scrollbar-width: thin;
