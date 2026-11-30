@@ -175,7 +175,7 @@
 .test-reader.slim .outline-editor .cm-line[data-continuation=true] { --row-top: 0px; }
 .test-reader.slim .outline-editor [data-kind=note] + [data-outline-box] { --row-top: 4px; }
 
-.cl-reader-modal,.cl-reader-modal .test-reader.full {
+:is(.cl-reader-modal,.test-reader.slim),.test-reader.full {
   --dialog-inset: clamp(10px, 1.5vw, 20px);
   --dialog-rule: color-mix(in srgb, var(--text-secondary) 16%, transparent);
   --diagram-paper: var(--diagram-bg, var(--bg-surface));
@@ -184,7 +184,7 @@
   --diagram-syntax-weight: 72%;
   --diagram-link: color-mix(in srgb, var(--code-function) var(--diagram-syntax-weight), var(--text-primary));
 }
-.dark .cl-reader-modal,.dark .cl-reader-modal .test-reader.full { --diagram-syntax-weight: 100%; }
+.dark :is(.cl-reader-modal,.test-reader.slim),.dark .test-reader.full { --diagram-syntax-weight: 100%; }
 .cl-reader-modal .test-reader.full {
   padding: 0 var(--dialog-inset) var(--dialog-inset);
   gap: 0;
@@ -209,46 +209,46 @@
 .cl-reader-modal :is(.cl-flow-sheet,.source-editor) {
   border-color: var(--dialog-rule); border-radius: var(--radius-md);
 }
-.cl-reader-modal .cl-flow-sheet { background: var(--diagram-paper); }
-.cl-reader-modal .cl-flow-edge polyline { stroke: color-mix(in srgb,var(--diagram-text) 75%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-edge[data-error] polyline {
+.reader-chart .cl-flow-sheet { background: var(--diagram-paper); }
+.reader-chart .cl-flow-edge polyline { stroke: color-mix(in srgb,var(--diagram-text) 75%,var(--diagram-paper)); }
+.reader-chart .cl-flow-edge[data-error] polyline {
   stroke: color-mix(in srgb,var(--diagram-text) 57%,var(--diagram-paper));
   stroke-dasharray: 3.5 3;
 }
-.cl-reader-modal .cl-flow-edge text {
+.reader-chart .cl-flow-edge text {
   fill: var(--diagram-text); stroke: var(--diagram-paper); stroke-width: 4px;
   font: 500 11px/1 var(--font-sans);
 }
-.cl-reader-modal .cl-flow-sheet marker path { fill: var(--diagram-text); }
-.cl-reader-modal .cl-flow-shape {
+.reader-chart .cl-flow-sheet marker path { fill: var(--diagram-text); }
+.reader-chart .cl-flow-shape {
   --fill: color-mix(in srgb,var(--diagram-paper) 92%,var(--diagram-text));
   --stroke: color-mix(in srgb,var(--diagram-text) 46%,var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-shape[data-shape=check] { --stroke: color-mix(in srgb,var(--diagram-link) 68%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-shape[data-shape=terminal] { --fill: color-mix(in srgb,var(--code-number) 15%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-shape[data-shape=decision] { --fill: color-mix(in srgb,var(--code-keyword) 14%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-shape[data-shape=io] { --fill: color-mix(in srgb,var(--code-function) 12%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-shape:is(:hover,:focus-within,[data-selected=true]) { --stroke: var(--diagram-link); }
-.cl-reader-modal .cl-flow-shape[data-selected=true] {
+.reader-chart .cl-flow-shape[data-shape=check] { --stroke: color-mix(in srgb,var(--diagram-link) 68%,var(--diagram-paper)); }
+.reader-chart .cl-flow-shape[data-shape=terminal] { --fill: color-mix(in srgb,var(--code-number) 15%,var(--diagram-paper)); }
+.reader-chart .cl-flow-shape[data-shape=decision] { --fill: color-mix(in srgb,var(--code-keyword) 14%,var(--diagram-paper)); }
+.reader-chart .cl-flow-shape[data-shape=io] { --fill: color-mix(in srgb,var(--code-function) 12%,var(--diagram-paper)); }
+.reader-chart .cl-flow-shape:is(:hover,:focus-within,[data-selected=true]) { --stroke: var(--diagram-link); }
+.reader-chart .cl-flow-shape[data-selected=true] {
   --fill: color-mix(in srgb,var(--diagram-link) 13%,var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-node {
+.reader-chart .cl-flow-node {
   padding: 2px 8px;
   color: var(--diagram-label); font: 550 12px/14px var(--font-sans);
 }
-.cl-reader-modal .cl-flow-node > .diagram-label { max-width: 100%; text-wrap: pretty; }
-.cl-reader-modal .diagram-label span { display: inline; overflow: visible; -webkit-line-clamp: unset; }
-.cl-reader-modal .diagram-verb,.cl-reader-modal .diagram-label small { color: var(--diagram-link); }
-.cl-reader-modal [data-shape=decision] .diagram-verb { color: var(--code-keyword); }
-.cl-reader-modal .diagram-measure { white-space: nowrap; }
-.cl-reader-modal :is(.diagram-number,.diagram-string) { font: 550 .96em/1 var(--font-mono); }
-.cl-reader-modal .diagram-number { color: color-mix(in srgb,var(--code-number) var(--diagram-syntax-weight),var(--text-primary)); }
-.cl-reader-modal .diagram-string { color: color-mix(in srgb,var(--code-string) var(--diagram-syntax-weight),var(--text-primary)); }
-.cl-reader-modal [data-helper=true] .diagram-label { text-decoration: underline dotted var(--diagram-link); text-underline-offset: 2px; }
-.cl-reader-modal [data-helper=true]:is(:focus-within,:hover) .diagram-label { text-decoration-style: solid; }
-.cl-reader-modal .cl-flow-shape[data-shape=decision] .cl-flow-node { padding-inline: 20%; }
-.cl-reader-modal .cl-flow-node b { font: 550 9px/11px var(--font-mono); }
-.cl-reader-modal .cl-flow-open { background: var(--diagram-paper); color: var(--diagram-link); font: 550 10.5px/1 var(--font-mono); }
+.reader-chart .cl-flow-node > .diagram-label { display: block; flex: none; max-width: 100%; text-wrap: pretty; -webkit-line-clamp: unset; }
+.reader-chart .diagram-label span { display: inline; overflow: visible; -webkit-line-clamp: unset; }
+.reader-chart .diagram-verb,.reader-chart .diagram-label small { color: var(--diagram-link); }
+.reader-chart [data-shape=decision] .diagram-verb { color: var(--code-keyword); }
+.reader-chart .diagram-measure { white-space: nowrap; }
+.reader-chart :is(.diagram-number,.diagram-string) { font: 550 .96em/1 var(--font-mono); }
+.reader-chart .diagram-number { color: color-mix(in srgb,var(--code-number) var(--diagram-syntax-weight),var(--text-primary)); }
+.reader-chart .diagram-string { color: color-mix(in srgb,var(--code-string) var(--diagram-syntax-weight),var(--text-primary)); }
+.reader-chart [data-helper=true] .diagram-label { text-decoration: underline dotted var(--diagram-link); text-underline-offset: 2px; }
+.reader-chart [data-helper=true]:is(:focus-within,:hover) .diagram-label { text-decoration-style: solid; }
+.reader-chart .cl-flow-shape[data-shape=decision] .cl-flow-node { padding-inline: 20%; }
+.reader-chart .cl-flow-node b { font: 550 9px/11px var(--font-mono); }
+.reader-chart .cl-flow-open { background: var(--diagram-paper); color: var(--diagram-link); font: 550 10.5px/1 var(--font-mono); }
 .cl-reader-modal .diagram-hint-location { font: 500 10.5px/1.5 var(--font-mono); color: var(--text-secondary); }
 .cl-reader-modal .diagram-hint-comment { max-width: 42ch; margin-top: 4px; font: 400 12px/1.45 var(--font-sans); }
 .cl-reader-modal .source-editor .cm-scroller { font: 12.5px/1.7 var(--font-mono); }
@@ -265,78 +265,78 @@
 }
 .cl-reader-modal :is(.cl-flow-sheet,.source-editor) { border-radius: var(--radius-xl); }
 .cl-reader-modal .dialog-toolbar .cl-lang-switch { border-radius: var(--radius-lg); }
-.cl-reader-modal .cl-flow-sheet {
+.reader-chart .cl-flow-sheet {
   background-image: radial-gradient(circle, color-mix(in srgb, var(--diagram-text) 10%, transparent) .65px, transparent .85px);
   background-size: 16px 16px;
 }
-.cl-reader-modal .cl-flow-edge > path,.cl-reader-modal .flow-error-rail > path {
+.reader-chart .cl-flow-edge > path,.reader-chart .flow-error-rail > path {
   fill: none; stroke: var(--flow-wire); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round;
 }
-.cl-reader-modal .cl-flow-edge[data-error] :is(path,polyline),.cl-reader-modal .flow-error-rail > path {
+.reader-chart .cl-flow-edge[data-error] :is(path,polyline),.reader-chart .flow-error-rail > path {
   fill: none; stroke: var(--flow-side); stroke-width: 1; stroke-dasharray: 2 3.5; stroke-linecap: round;
 }
-.cl-reader-modal .cl-flow-edge[data-observed=true] :is(polyline,path) { stroke: var(--running); stroke-width: 2; }
-.cl-reader-modal .cl-flow-edge circle { fill: var(--flow-side); }
-.cl-reader-modal .cl-flow-sheet marker .flow-arrowhead {
+.reader-chart .cl-flow-edge[data-observed=true] :is(polyline,path) { stroke: var(--running); stroke-width: 2; }
+.reader-chart .cl-flow-edge circle { fill: var(--flow-side); }
+.reader-chart .cl-flow-sheet marker .flow-arrowhead {
   fill: none; stroke: var(--flow-wire); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round;
 }
-.cl-reader-modal .flow-error-rail text {
+.reader-chart .flow-error-rail text {
   fill: var(--diagram-text); font: 500 10.5px/1 var(--font-mono);
 }
-.cl-reader-modal .cl-flow-shape {
+.reader-chart .cl-flow-shape {
   --fill: color-mix(in srgb, var(--diagram-text) 6.5%, var(--diagram-paper));
   --stroke: color-mix(in srgb, var(--diagram-text) 35%, var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-shape[data-shape=check] {
+.reader-chart .cl-flow-shape[data-shape=check] {
   --stroke: color-mix(in srgb, var(--diagram-link) 45%, var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-shape[data-shape=terminal] {
+.reader-chart .cl-flow-shape[data-shape=terminal] {
   --fill: color-mix(in srgb, var(--diagram-text) 8%, var(--diagram-paper));
   --stroke: color-mix(in srgb, var(--diagram-text) 38%, var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-shape[data-error-end=true] {
+.reader-chart .cl-flow-shape[data-error-end=true] {
   --fill: color-mix(in srgb, var(--danger) 7%, var(--diagram-paper));
   --stroke: color-mix(in srgb, var(--danger) 40%, var(--diagram-paper));
 }
-.cl-reader-modal .cl-flow-shape[data-shape=terminal] .cl-flow-node {
+.reader-chart .cl-flow-shape[data-shape=terminal] .cl-flow-node {
   font: 550 11px/14px var(--font-mono);
 }
-.cl-reader-modal .cl-flow-shape:is(:focus-within,:hover,[data-selected=true]) { --stroke: var(--diagram-link); }
-.cl-reader-modal .cl-flow-shape[data-selected=true] { --fill: color-mix(in srgb,var(--diagram-link) 14%,var(--diagram-paper)); }
-.cl-reader-modal .cl-flow-node { border-radius: var(--radius-xl); }
-.cl-reader-modal .cl-flow-node .selection-caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.cl-reader-modal [data-compact] :is([data-shape=action],[data-shape=check]) .cl-flow-node {
+.reader-chart .cl-flow-shape:is(:focus-within,:hover,[data-selected=true]) { --stroke: var(--diagram-link); }
+.reader-chart .cl-flow-shape[data-selected=true] { --fill: color-mix(in srgb,var(--diagram-link) 14%,var(--diagram-paper)); }
+.reader-chart .cl-flow-node { border-radius: var(--radius-xl); }
+.reader-chart .cl-flow-node .selection-caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.reader-chart [data-compact] :is([data-shape=action],[data-shape=check]) .cl-flow-node {
   position: relative; align-items: start; text-align: left; padding: 3px 10px 3px 31px;
   font: 540 12px/15px var(--font-sans);
 }
-.cl-reader-modal [data-compact] [data-helper=true] .cl-flow-node { padding-right: 37px; }
-.cl-reader-modal [data-compact] .diagram-label { text-wrap: wrap; }
-.cl-reader-modal [data-compact] .diagram-verb { color: inherit; font-weight: 640; }
-.cl-reader-modal [data-compact] [data-helper] .diagram-label {
+.reader-chart [data-compact] [data-helper=true] .cl-flow-node { padding-right: 37px; }
+.reader-chart [data-compact] .diagram-label { text-wrap: wrap; }
+.reader-chart [data-compact] .diagram-verb { color: inherit; font-weight: 640; }
+.reader-chart [data-compact] [data-helper] .diagram-label {
   text-decoration-color: color-mix(in srgb, var(--diagram-link) 74%, transparent);
   text-underline-offset: 3px;
 }
-.cl-reader-modal .flow-step-mark {
+.reader-chart .flow-step-mark {
   position: absolute; top: 50%; left: 9px; width: 15px; height: 15px; transform: translateY(-50%);
   color: var(--diagram-text); pointer-events: none;
 }
-.cl-reader-modal .flow-step-mark:is([data-mark=helper],[data-mark=check]) { color: var(--diagram-link); }
-.cl-reader-modal .flow-step-mark svg { width: 14px; height: 14px; }
-.cl-reader-modal .flow-step-mark rect { fill: none; stroke: currentColor; }
-.cl-reader-modal .helper-entry { display: flex; }
-.cl-reader-modal [data-compact] .helper-entry .cl-flow-open {
+.reader-chart .flow-step-mark:is([data-mark=helper],[data-mark=check]) { color: var(--diagram-link); }
+.reader-chart .flow-step-mark svg { width: 14px; height: 14px; }
+.reader-chart .flow-step-mark rect { fill: none; stroke: currentColor; }
+.reader-chart .helper-entry { display: flex; }
+.reader-chart [data-compact] .helper-entry .cl-flow-open {
   width: 32px; height: 24px; border-radius: var(--radius-lg);
   border: 0; color: var(--diagram-link); background: transparent;
   font: 550 10px/24px var(--font-mono);
 }
-.cl-reader-modal [data-compact] .helper-entry .cl-flow-open:is(:hover,:focus-visible) {
+.reader-chart [data-compact] .helper-entry .cl-flow-open:is(:hover,:focus-visible) {
   background: color-mix(in srgb, var(--diagram-link) 13%, var(--diagram-paper));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cl-reader-modal .cl-flow-shape > :is(rect,polygon) { transition: fill .12s, stroke .12s; }
+  .reader-chart .cl-flow-shape > :is(rect,polygon) { transition: fill .12s, stroke .12s; }
 }
-.cl-reader-modal [data-shape=terminal] .cl-flow-node { padding-inline: 4px; white-space: nowrap; }
-.cl-reader-modal [data-shape=terminal] .diagram-label { display: block; white-space: nowrap; text-wrap: nowrap; }
+.reader-chart [data-shape=terminal] .cl-flow-node { padding-inline: 4px; white-space: nowrap; }
+.reader-chart [data-shape=terminal] .diagram-label { display: block; white-space: nowrap; text-wrap: nowrap; }
 .cl-reader-modal { --test-reader-height: min(95dvh, calc(clamp(170px, 61dvh, 740px) + 198px)); }
 .cl-reader-modal .cl-dialog-header { margin: 0 var(--dialog-inset); padding: 14px 0 10px; border-color: var(--dialog-rule); align-items: start; }
 .cl-reader-modal .cl-dialog-header h2 { font: 600 16px/1.38 var(--font-sans); text-wrap: pretty; }
@@ -424,3 +424,60 @@
 .comparison-flow .flow-change-detail { font: 10px/1.35 var(--font-mono); color:var(--review-ink); overflow-wrap:anywhere; overflow:hidden; }
 .comparison-flow .cl-flow-edge[data-revision=before] path { stroke:var(--danger); stroke-dasharray:4 4; }
 .comparison-flow .cl-flow-edge[data-revision=after] path { stroke:var(--success); }
+
+.test-reader.slim .cl-flow-size { display: none; }
+.test-reader.slim .cl-flow-sheet {
+  --flow-wire: color-mix(in srgb, var(--diagram-text) 68%, var(--diagram-paper));
+  --flow-side: color-mix(in srgb, var(--diagram-text) 52%, var(--diagram-paper));
+  height: 60dvh;
+  max-height: 60dvh;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+.test-reader.slim .reader-chart [data-shape=decision] .cl-flow-node {
+  position: relative; align-items: start; text-align: left; padding: 4px 10px 4px 31px;
+}
+.test-reader.slim .flow-step-mark[data-mark=decision] { color: var(--code-keyword); }
+.test-reader.slim .reader-chart .diagram-label { display: block; -webkit-line-clamp: unset; }
+.reader-chart .cl-flow-shape[data-changed=true]:not([data-selected=true],[data-lit=true],[data-observation]) { --stroke: var(--warning); }
+
+.reader-chart .flow-inputs, .reader-chart .flow-value-details {
+  background: var(--diagram-paper); color: var(--diagram-text);
+  font: 450 12px/1.45 var(--font-sans); text-align: left; overflow-wrap: anywhere;
+}
+.reader-chart .flow-inputs { margin: 8px; padding: 7px 12px; border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.flow-inputs summary { cursor: pointer; font-weight: 600; }
+.flow-inputs summary span { margin-left: 4px; color: var(--text-secondary); font-weight: 400; }
+.flow-inputs dl { margin: 6px 0 2px; }
+.flow-inputs dl > div { display: grid; grid-template-columns: minmax(64px, 1fr) 2.4fr; gap: 10px; padding: 3px 0; }
+.flow-inputs dd { margin: 0; }
+.flow-inputs dd > small { display: block; }
+.flow-inputs small { color: var(--text-secondary); font-size: 11px; font-weight: 400; }
+.flow-inputs code { white-space: pre-wrap; font-family: var(--font-mono); }
+.flow-inputs dt { color: var(--diagram-link); }
+.reader-chart [data-values] .diagram-label { text-decoration: underline dotted var(--diagram-link); text-underline-offset: 3px; }
+.reader-chart .flow-value-details { min-height: 0; flex: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.flow-value-details header { display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
+.flow-value-details header strong { flex: 1; }
+.flow-value-details button { color: var(--diagram-link); }
+.flow-table-scroll { max-height: 24dvh; overflow: auto; }
+.flow-table-scroll table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.flow-table-scroll :is(th,td) { padding: 5px 10px; text-align: left; vertical-align: top; border-top: 1px solid var(--border-subtle); }
+.flow-table-scroll th { position: sticky; top: 0; background: var(--diagram-paper); text-transform: capitalize; }
+.flow-table-scroll td { font: 400 11px/1.5 var(--font-mono); white-space: pre-wrap; }
+.test-reader.slim > .reader-chart { display: flex; flex-direction: column; height: 60dvh; }
+.test-reader.slim > .reader-chart .cl-flow-sheet { flex: 1; min-height: 0; }
+
+.cl-source-tooltip {
+  width: min(480px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.cl-source-tooltip-header {
+  padding: 6px 9px; overflow: auto; max-height: 20dvh;
+  color: var(--text-secondary); overflow-wrap: anywhere;
+}
+.cl-source-tooltip .cl-source-excerpt { min-height: 0; overflow: hidden; }
+.cl-source-tooltip .text-editor { border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; }
+.cl-source-tooltip .cm-scroller { max-height: min(48dvh, 28rem); scrollbar-width: thin; }

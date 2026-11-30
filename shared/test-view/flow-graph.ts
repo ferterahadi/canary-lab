@@ -49,7 +49,7 @@ interface Destinations {
 
 /** Compile backwards from continuations. Each helper has its own section:
  * normal completion resumes its call's normal edge, an exception its error edge. */
-export function buildFlowTopology(nodes: ReadableNode[]): FlowTopology {
+export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = false): FlowTopology {
   const boxes = new Map<string, FlowBox>()
   const edges: FlowEdge[] = []
   let extraCleanupPaths = 0
@@ -64,6 +64,7 @@ export function buildFlowTopology(nodes: ReadableNode[]): FlowTopology {
   }
   function sequence(items: ReadableNode[], next: string, dest: Destinations, suffix: string): string {
     for (const node of [...items].reverse()) {
+      if (node.flow?.sourceOnly && !includeSourceOnly) continue
       const id = node.id + suffix
       const kind = node.flow?.kind
       const helper = node.kind === 'group' && node.origin === 'helper'
@@ -150,11 +151,11 @@ export function buildFlowTopology(nodes: ReadableNode[]): FlowTopology {
 }
 
 export function buildTestFlowGraph(
-  nodes: ReadableNode[], provenance: Pick<TestFlowGraph, 'origin' | 'case' | 'revisions'>, definition: ReadableSource,
+  nodes: ReadableNode[], provenance: Pick<TestFlowGraph, 'origin' | 'case' | 'revisions'>, definition: ReadableSource, includeFileDeclarations = false,
 ): TestFlowGraph {
   const sections: InvocationGraph[] = []
   function section(id: string, body: ReadableNode[], source: ReadableSource, parent?: string) {
-    sections.push({ id, definition: flowRange(source), ...(parent ? { parent } : {}), ...buildFlowTopology(body) })
+    sections.push({ id, definition: flowRange(source), ...(parent ? { parent } : {}), ...buildFlowTopology(body, includeFileDeclarations && id === 'test') })
     function visit(node: ReadableNode) {
       if (node.kind === 'group' && node.origin === 'helper' && node.implementation) {
         section(node.id, node.children, node.implementation.source, id)

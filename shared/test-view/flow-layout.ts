@@ -40,7 +40,7 @@ export function sectionNodes(section: FlowSection): ReadableNode[] {
 
 /** Geometry consumes the same structural edges as source inspection. Old
  * rosters without a graph use the shared compiler on their retained nodes. */
-export function layoutTestFlow(nodes: ReadableNode[], topology = buildFlowTopology(nodes), changeCaptions?: ReadonlyMap<string, string>) {
+export function layoutTestFlow(nodes: ReadableNode[], topology = buildFlowTopology(nodes), changeCaptions?: ReadonlyMap<string, string>, sidebar = false, contentHeights?: ReadonlyMap<string, number>) {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   graph.setGraph({ rankdir: 'TB', nodesep: 24, ranksep: 23, marginx: 12, marginy: 12 })
   const sources = new Map(sectionNodes({ id: 'test', label: '', nodes }).map(node => [node.id, node]))
@@ -55,18 +55,21 @@ export function layoutTestFlow(nodes: ReadableNode[], topology = buildFlowTopolo
       if (neighbor?.sourceId) box.context = sources.get(neighbor.sourceId)
     }
     const lines = Math.ceil(box.label.length / (box.shape === 'decision' ? 14 : 21))
-    const height = box.shape === 'terminal' ? 30 : Math.max(44, Math.min(5, lines) * 16 + 16) * (box.shape === 'decision' ? 1.45 : 1)
+    const cardColumns = box.invocation ? 17 : 21
+    const height = box.shape === 'terminal' ? 30 : sidebar
+      ? Math.max(36, 16 + Math.ceil(box.label.length / cardColumns) * 16)
+      : Math.max(44, Math.min(5, lines) * 16 + 16) * (box.shape === 'decision' ? 1.45 : 1)
     const caption = changeCaptions?.get(box.id)
-    const width = box.shape === 'terminal' ? 94 : caption ? 204 : 154
+    const width = box.shape === 'terminal' ? 94 : sidebar ? 178 : caption ? 204 : 154
     const captionHeight = caption ? 18 + Math.min(3, Math.ceil(caption.length / 24)) * 14 : 0
-    boxes.set(box.id, { ...box, width, height: height + captionHeight })
+    boxes.set(box.id, { ...box, width, height: Math.max(height + captionHeight, contentHeights?.get(box.id) ?? 0) })
   }
   // Dagre inserts intermediate ranks along each long edge. A shared error
   // destination makes even a sequence of calls quadratic in size.
-  if (boxes.size > 32) {
+  if (sidebar || boxes.size > 32) {
     const order = new Map([...sources.keys()].map((id, i) => [id, i]))
     const rank = (box: Box) => box.id === topology.entry ? -1 : order.get(box.sourceId ?? '') ?? sources.size
-    return layoutFlowColumn([...boxes.values()].sort((a, b) => rank(a) - rank(b)), topology.edges)
+    return layoutFlowColumn([...boxes.values()].sort((a, b) => rank(a) - rank(b)), topology.edges, sidebar)
   }
   for (const { id, width, height } of boxes.values()) graph.setNode(id, { width, height })
   topology.edges.forEach(({ from, to, label }, index) => {

@@ -1,5 +1,7 @@
 import { buildTestFlowGraph, type GraphOrigin } from '../../../../../shared/test-view/flow-graph'
 import { renderExpression } from './expression'
+import { literalData, returnedData } from './reader-literal-data'
+import { isSourceOnly } from './reader-statement-caption'
 import { flowLabel, readerCaption } from './flow-label'
 import { unwrapExpression } from '../unwrap-expression'
 import type { ResolveSuiteHelper } from './suite-helpers'
@@ -82,6 +84,7 @@ export interface ReadableTestAstInput {
 }
 
 interface TranslationContext {
+  captionResolver?: ResolveSuiteHelper
   revisions?: Record<string, string>
   resolveHelper?: ResolveSuiteHelper
   budget?: { remaining: number }
@@ -376,7 +379,8 @@ function translatedGroup(
     kind: 'group',
     text,
     ...(english ? { english } : {}),
-    ...(controlRole ? { controlRole } : {}),
+    ...(controlRole ? { controlRole, flow: { kind: 'action' as const, label: text,
+      caption: controlRole === 'catch' ? 'Handle the caught error' : 'Run cleanup' } } : {}),
     fidelity: 'derived',
     source,
     children: statements.map((statement, index) => translateStatement(statement, [...path, index], context)),
@@ -519,7 +523,8 @@ function translateSupportedStatement(
     }
   }
 
-  const expression = callFromStatement(statement)?.expression
+  const invocation = callFromStatement(statement)
+  const expression = invocation?.expression
   const name = expression && ts.isIdentifier(expression) ? expression : undefined
   const authored = name && context.resolveHelper?.(name, context.semanticContext)
   const parsed = name && !context.resolveHelper ? context.helpers.get(name.text) : undefined
@@ -556,17 +561,19 @@ function translateSupportedStatement(
     } else {
       const source = definition
       const expression = renderExpression(body, helperContext.sourceFile)
-      const text = 'Return ' + expression.text
+      const values = context.revisions && returnedData(body)
+      const text = values?.caption ?? 'Return ' + expression.text
       story = { steps: [{ id: stableNodeId(source, [-1, 0]), role: 'output', text, spans: [{ text }],
         fidelity: 'derived', source, ...(expression.fidelity === 'unsupported' || expression.fidelity === 'unresolved'
           ? { presentation: 'syntax-fallback' as const } : {}) }] }
-      children = [{ id: stableNodeId(source, [...path, 0]), kind: 'leaf', role: 'action', source, text: source.snippet, fidelity: 'exact' }]
+      children = [{ id: stableNodeId(source, [...path, 0]), kind: 'leaf', role: 'action', source, text: source.snippet, fidelity: 'exact',
+        ...(values && { flow: { kind: 'return', label: values.caption, caption: values.caption, values } }) }]
     }
     return {
       id: stableNodeId(source, path),
       kind: 'group',
       origin: 'helper',
-      implementation: { source: definition, story },
+      implementation: { source: definition, story, ...(context.revisions && { arguments: invocation!.arguments.map(arg => arg.getText()) }) },
       text,
       english,
       fidelity: 'derived',
@@ -622,8 +629,11 @@ function translateStatement(
     if (context.resolveHelper) {
       node.flow ??= flowLabel(statement, node)
       if (context.revisions) {
-        const caption = readerCaption(statement, node.flow)
-        if (caption) node.flow.caption = caption
+        const values = literalData(statement, context.semanticContext.checker)
+        if (values) node.flow.values = values
+        const caption = values?.caption ?? readerCaption(statement, node.flow, context.semanticContext, node, context.captionResolver ?? context.resolveHelper)
+        if (caption) node.flow.caption = caption.replace(/\r?\n\s*/g, ' ')
+        if (isSourceOnly(statement)) node.flow.sourceOnly = true
         attachGraphFacts(statement, node)
       }
     }
@@ -657,6 +667,8 @@ function translateStory(
       ? sourceForRange(candidate.sourceRange, context.sourceFile, context.file, context.lineOffset)
       : sourceFor(candidate.node, context.sourceFile, context.file, context.lineOffset, !!context.revisions)
     const node = candidate.node
+    const valueCaption = context.revisions && candidate.kind === 'step' && candidate.role !== 'note'
+      ? literalData(node, context.semanticContext.checker)?.caption : undefined
     const headerBody = ts.isIfStatement(node) ? node.thenStatement
       : ts.isForOfStatement(node) || ts.isForInStatement(node) || ts.isForStatement(node) || ts.isWhileStatement(node) || ts.isDoStatement(node) || ts.isWithStatement(node) ? node.statement
       : ts.isSwitchStatement(node) ? node.caseBlock
@@ -666,8 +678,8 @@ function translateStory(
     const base = {
       id: stableNodeId(source, [-1, ...candidate.path]),
       role: candidate.role,
-      text: candidate.kind === 'flow' && candidate.flowKind === 'otherwise' ? 'Else' : candidate.text,
-      spans: candidate.kind === 'flow' && candidate.flowKind === 'otherwise' ? [{ text: 'Else', kind: 'keyword' as const }] : candidate.spans,
+      text: valueCaption ?? (candidate.kind === 'flow' && candidate.flowKind === 'otherwise' ? 'Else' : candidate.text),
+      spans: valueCaption ? [{ text: valueCaption }] : candidate.kind === 'flow' && candidate.flowKind === 'otherwise' ? [{ text: 'Else', kind: 'keyword' as const }] : candidate.spans,
       fidelity: candidate.fidelity,
       ...(sourceRepresentationGaps(candidate.node).length ? { presentation: 'syntax-fallback' as const } : {}),
       source,
@@ -737,7 +749,7 @@ export function reviewStories(file: string, source: string, semanticRules?: Read
   const end = sf.getLineAndCharacterOfPosition(source.length)
   fileFlow.graph = buildTestFlowGraph(nodes, { origin: { kind: revision.side }, revisions, case: { file, title, line: 1 } },
     { file, startLine: 1, startColumn: 1, startOffset: 0, endLine: end.line + 1, endColumn: end.character + 1,
-      endOffset: source.length, snippet: source })
+      endOffset: source.length, snippet: source }, true)
   fileFlow.navigation = readerNavigation(sf, graphContext, fileFlow)
   return { story, outline, fileFlow }
 }
@@ -862,19 +874,25 @@ function readerNavigation(body: ts.Block | ts.SourceFile, root: TranslationConte
             const source = sourceFor(declaration, sf, file, 1, true)
             source.snippet = declaration.getText(sf)
             const def: ReaderDefinition = { id, name: name.text, source, bodyOffset: pos, calls: [] }
+            if (ts.isFunctionLike(fn)) def.parameters = fn.parameters.filter(p => p.name.getText(sf) !== 'this').map(p => ({
+              name: p.name.getText(sf), type: p.type?.getText(sf), defaultValue: p.initializer?.getText(sf),
+              ...(p.questionToken && { optional: true }), ...(p.dotDotDotToken && { rest: true }),
+            }))
             definitions.set(id, def)
             const child = { ...context, file, sourceFile: sf, semanticContext: helper.semanticContext, lineOffset: 1 }
             if (!retained.has(JSON.stringify([file, pos]))) {
               // References inside expressions describe navigation only. Do not
               // spend the execution compiler's recursion budget on these views.
-              const display = { ...child, resolveHelper: () => undefined }
+              const display = { ...child, captionResolver: resolve, resolveHelper: () => undefined }
               if (ts.isBlock(helper.body)) {
                 def.nodes = helper.body.statements.map((s, i) => translateStatement(s, [i], display))
                 def.story = translateStory(helper.body.statements, display, true)
               } else {
                 const value = sourceFor(helper.body, sf, file, 1, true)
+                const values = returnedData(helper.body)
                 def.nodes = [{ kind: 'leaf', role: 'action', id: stableNodeId(value, [0]), source: value,
-                  fidelity: 'exact', text: 'Return ' + value.snippet }]
+                  fidelity: 'exact', text: 'Return ' + value.snippet,
+                  ...(values && { flow: { kind: 'return', label: values.caption, caption: values.caption, values } }) }]
               }
             }
             def.calls = collect(helper.body, child, declaration.getStart(sf))
@@ -890,7 +908,7 @@ function readerNavigation(body: ts.Block | ts.SourceFile, root: TranslationConte
             const direct = ts.isExpressionStatement(parent) || ts.isReturnStatement(parent) ||
               (ts.isVariableDeclaration(parent) && parent.initializer === outer) ||
               (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === outer)
-            calls.push({ name: name.text, ...(direct && {direct}), line: at.line + 1, column: at.character + 1, contentColumn: prefix.length, target: id })
+            calls.push({ name: name.text, arguments: node.arguments.map(arg => arg.getText()), ...(direct && {direct}), line: at.line + 1, column: at.character + 1, contentColumn: prefix.length, target: id })
           }
         }
       }

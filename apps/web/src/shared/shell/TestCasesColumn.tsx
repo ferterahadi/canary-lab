@@ -577,7 +577,7 @@ function TestCard({
                 : undefined
             }
           >
-            {sourceUnavailable ? <p className="text-xs text-secondary">Source was not retained for this test. Its status comes from the recorded run.</p> : <TestPresentation
+            {sourceUnavailable ? <p className="text-xs text-secondary">Source was not retained for this test. Its status comes from the recorded run.</p> : <TestPresentation inlineGraph
               view="single" inspection={inspection} onInspection={onInspection}
               test={test}
               sourceFile={sourceFile}

@@ -138,7 +138,24 @@ export interface ReadableTestStory {
   steps: ReadableStoryItem[]
 }
 
+export interface ReaderValueTable {
+  caption: string
+  columns: [string, string]
+  rows: [string, string][]
+  total: number
+}
+
+export interface ReaderParameter {
+  name: string
+  type?: string
+  defaultValue?: string
+  optional?: boolean
+  rest?: boolean
+}
+
 export interface ReadableFlowLabel {
+  values?: ReaderValueTable
+  sourceOnly?: boolean
   caption?: string
   reason?: string
   boundary?: 'declaration' | 'callback'
@@ -172,7 +189,7 @@ export interface ReadableGroupNode extends ReadableNodeBase {
   origin?: 'helper'
   /** Definition body in its own file, distinct from the call-site source.
    * Older saved rosters may only contain the expanded diagram nodes. */
-  implementation?: { source: ReadableSource; story: ReadableTestStory }
+  implementation?: { source: ReadableSource; story: ReadableTestStory; arguments?: string[] }
   /** Catch/finally headers align with their owning Try header in English. */
   controlRole?: 'catch' | 'finally'
   children: ReadableNode[]
@@ -204,6 +221,7 @@ export type ReadableNode =
   | ReadableLoopNode
 
 export interface ReaderCall {
+  arguments?: string[]
   name: string
   line: number
   column: number
@@ -213,6 +231,7 @@ export interface ReaderCall {
 }
 
 export interface ReaderDefinition {
+  parameters?: ReaderParameter[]
   /** Revision-independent identity for comparing definitions from different suite roots. */
   suiteFile?: string
   id: string

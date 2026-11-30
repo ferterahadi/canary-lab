@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import type { ReadableNode } from '@shared/readable-tests/types'
+import { diagramLayout } from '@shared/test-view/slim-flow'
 import { layoutTestFlow } from '@shared/test-view/flow-layout'
 import { foldedTopology, completedStepCounts, stepVisitKey } from './test-flow-layout'
 
@@ -63,4 +64,19 @@ it('keeps large sections in source order with every normal, error and backward e
   expect(new Set(rail).size).toBe(1)
   expect(chart.edges.find(e => e.from === 'call-0' && e.to === 'call-1')?.points).toHaveLength(2)
   expect(chart.edges.find(e => e.from === 'call-49' && e.to === 'loop')?.label).toBe('Repeat')
+})
+
+it('places wrapped steps at their measured heights and leaves the error label outside their boxes', () => {
+  const nodes: ReadableNode[] = ['a', 'b'].map(id => ({
+    ...base, id, kind: 'leaf', role: 'action', flow: { kind: 'action', label: 'Call helper', mayThrow: true },
+  }))
+  const { topology } = foldedTopology({ id: 'test', label: 'Overview', nodes })
+  for (const sidebar of [true, false]) {
+    const chart = diagramLayout(nodes, topology, sidebar, new Map([['a', 96]]))
+    const first = chart.nodes.find(n => n.id === 'a')!, next = chart.nodes.find(n => n.id === 'b')!
+    expect(first.height).toBe(96)
+    expect(next.y - next.height / 2).toBeGreaterThan(first.y + first.height / 2)
+    expect(chart.rail!.labelX).toBeGreaterThan(first.x + first.width / 2)
+    expect(chart.edges.find(e => e.from === 'a' && e.to === 'b')!.points[0].y).toBe(first.y + first.height / 2)
+  }
 })

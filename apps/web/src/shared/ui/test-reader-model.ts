@@ -1,5 +1,5 @@
 import type { ExtractedTest } from '@shared/extracted-test'
-import type { ReaderCall, ReadableNode, ReadableSource, ReadableTest } from '@shared/readable-tests/types'
+import type { ReaderCall, ReaderValueTable, ReadableNode, ReadableSource, ReadableTest } from '@shared/readable-tests/types'
 import { readableStorySequenceEntries } from '@shared/readable-tests/story-source-map'
 import { buildFlowTopology } from '@shared/test-view/flow-graph'
 import { sectionNodes, type FlowSection } from '@shared/test-view/flow-layout'
@@ -37,6 +37,7 @@ export const changeLabels = {
 export type StepChange = { kind: keyof typeof changeLabels; detail?: string }
 
 export interface ReaderStep {
+  values?: ReaderValueTable
   change?: StepChange
   side?: 'before' | 'after'
   order?: number
@@ -69,7 +70,10 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
   function callTarget(call: ReaderCall) {
     const child = children.find((s) => {
       const n = nodes.find((n) => n.id === s.id)
-      return n?.source.startLine === call.line && definitionFor(s, test.readable)?.id === call.target
+      return n && n.source.startLine <= call.line && call.line <= n.source.endLine
+        && (call.line !== n.source.startLine || call.column >= (n.source.startColumn ?? 1))
+        && (call.line !== n.source.endLine || call.column < (n.source.endColumn ?? Infinity))
+        && definitionFor(s, test.readable)?.id === call.target
     })
     return { ...call, target: child?.id ?? call.target }
   }
@@ -110,10 +114,11 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
           )
         : undefined)
     const helper = call?.target ?? (children.some((s) => s.id === node.id) ? node.id : undefined)
-    const label = node.flow?.caption?.replace(/\bid\b/g, 'ID') ?? box.label.replaceAll('`', '')
+    const label = node.flow?.caption ?? box.label.replaceAll('`', '')
     stepByBox.set(box.id, {
       id: box.id,
       source: node.source,
+      values: node.flow?.values,
       label,
       helper,
       depth: ranks.get(node.id) ?? 0,
@@ -127,9 +132,15 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
   const story = section.id === 'test' ? test.readable.story : section.implementation?.story
   const notes = readableStorySequenceEntries(story?.steps ?? []).filter((e) => e.item.role === 'note')
   const hints = new Map<string, string>()
-  for (const { item } of notes) {
-    const step = steps.find((step) => step.source.startLine === item.source.endLine + 1)
-    if (step) hints.set(step.id, item.source.snippet)
+  const noteEndingAt = new Map(notes.map(({ item }) => [item.source.endLine, item]))
+  for (const step of steps) {
+    const comments: string[] = []
+    let note = noteEndingAt.get(step.source.startLine - 1)
+    while (note) {
+      comments.unshift(note.source.snippet)
+      note = noteEndingAt.get(note.source.startLine - 1)
+    }
+    if (comments.length) hints.set(step.id, comments.join('\n'))
   }
   return { source, calls, steps, notes, hints, stepByBox, section: { ...section, topology: { ...topology, boxes } } }
 }

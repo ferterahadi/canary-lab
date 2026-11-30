@@ -15,6 +15,7 @@ import { TestLanguageSwitch } from './TestLanguageSwitch'
 import { SourceOpenShell } from './TestCodeBlock'
 
 interface Props {
+  inlineGraph?: boolean
   test: ExtractedTest
   file: string
   sections: FlowSection[]
@@ -36,9 +37,11 @@ interface Frame {
   y: number
   section: string
   sourceJump: boolean
+  call?: ReaderCall
 }
 
 export function SidebarTestReader({
+  inlineGraph,
   test,
   file,
   sections,
@@ -79,7 +82,8 @@ export function SidebarTestReader({
     line: number | undefined,
     box: string | undefined,
     column: number | undefined,
-    sourceJump: boolean
+    sourceJump: boolean,
+    call?: ReaderCall
   ) {
     const el = scroller()
     trail.current.push({
@@ -87,7 +91,7 @@ export function SidebarTestReader({
       x: el?.scrollLeft ?? 0,
       y: el?.scrollTop ?? 0,
       section: section.id,
-      sourceJump,
+      sourceJump, call,
     })
     graphMemory.current = null
   }
@@ -98,7 +102,7 @@ export function SidebarTestReader({
         .slice()
         .reverse()
         .find((s) => s.source.startLine === call.line && (s.source.startColumn ?? 1) <= call.column)?.id
-    remember(call.line, owner, call.column, false)
+    remember(call.line, owner, call.column, false, call)
     change({ mode, section: call.target, expanded: full })
   }
   function openSource(id: string) {
@@ -192,10 +196,16 @@ export function SidebarTestReader({
     (n: number) => section.id === 'test' && !!changedLines?.has(n - (test.bodyLine ?? test.line) + 1),
     [changedLines, section.id, test.bodyLine, test.line]
   )
+  const lineHighlight = useMemo(() => {
+    if (!execution) return
+    const matches = model.steps.filter(s => s.source.file === model.source.file && s.source.startLine === execution.line)
+    if (matches.length === 1) return { box: matches[0].id, kind: execution.kind }
+  }, [execution, model])
   const graphReader = useMemo(
     () => ({ stepByBox: model.stepByBox, hints: model.hints, openSource }),
     [model, inspection, section.id]
   )
+  const entryCall = trail.current.slice().reverse().find(frame => !frame.sourceJump)?.call
   const sourcePath =
     model.source.file.split('/').slice(-2).join('/') + ':L' + model.source.startLine + '–' + model.source.endLine
   const tabs = (
@@ -235,8 +245,12 @@ export function SidebarTestReader({
       </div>
       {!full && nav}
       {controls}
-      {visual && full ? (
+      {visual && (full || (inlineGraph && model.steps.length > 0)) ? (
         <VisualTestView
+          sidebar={!full}
+          callArguments={entryCall?.target === section.id ? entryCall.arguments : undefined}
+          lineHighlight={lineHighlight}
+          changedLine={changed}
           test={test.readable}
           section={overviewLabel && section.id === 'test' ? { ...model.section, label: overviewLabel } : model.section}
           reader={graphReader}

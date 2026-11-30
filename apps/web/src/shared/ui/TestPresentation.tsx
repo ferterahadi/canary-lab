@@ -58,6 +58,7 @@ export interface TestPresentationSingleProps extends TestPresentationShellProps<
   inspection?: FlowInspection
   onInspection?: (state: FlowInspection) => void
   view: 'single'
+  inlineGraph?: boolean
   overviewLabel?: string
   attempts?: FlowAttempt[]
   liveAttempt?: boolean
@@ -223,7 +224,7 @@ function SinglePresentation(props: TestPresentationSingleProps) {
   </div>
   const helper = section.id !== 'test'
   const latestFailure = attempt === latest && attempt?.status === 'failed' && !overlay?.reason && props.executionHighlight?.kind === 'failed'
-  if (reader) return <SidebarTestReader test={props.test} file={props.sourceFile} section={section} sections={sections}
+  if (reader) return <SidebarTestReader inlineGraph={props.inlineGraph} test={props.test} file={props.sourceFile} section={section} sections={sections}
     overviewLabel={props.overviewLabel} inspection={inspection} change={change} controls={attempt || props.attempts || props.runningLocation ? picker : undefined}
     checks={checks} visits={overlay?.sections.get(section.id)} active={active?.section === section ? active.node.id : undefined}
     execution={!helper && (!props.attempts || latestFailure) && props.executionHighlight ? {kind:props.executionHighlight.kind,

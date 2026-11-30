@@ -3,6 +3,8 @@
 Snapshot of how much of the TypeScript grammar the engine covers and how that
 is proven. Numbers re-measured 2026-08-27 against TypeScript 5.9.3.
 
+For the labels and branches shown in the Tests sidebar and expanded flowchart, see the [Visual reader coverage map](visual-reader-coverage.md).
+
 ## Grammar coverage (Phase 1 + Phase 6)
 
 Every `ts.SyntaxKind` is classified in

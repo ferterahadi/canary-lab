@@ -7,12 +7,12 @@ type Original = ReturnType<typeof layoutTestFlow>
 type Line = Original['edges'][number] & { junction?: Point }
 type Diagram = Omit<Original, 'edges'> & {
   edges: Line[]
-  rail?: { x: number; top: number; end: number }
+  rail?: { x: number; labelX: number; top: number; end: number }
   compact?: boolean
 }
 
-export function diagramLayout(nodes: ReadableNode[], topology: FlowTopology): Diagram {
-  const original = layoutTestFlow(nodes, topology)
+export function diagramLayout(nodes: ReadableNode[], topology: FlowTopology, sidebar = false, contentHeights?: ReadonlyMap<string, number>): Diagram {
+  const original = { ...layoutTestFlow(nodes, topology, undefined, sidebar, contentHeights), compact: sidebar }
   if (topology.boxes.length > 32) return original
   const exits = topology.edges.filter((edge) => edge.kind === 'exception' && edge.label === 'Error')
   const sink = exits[0]?.to
@@ -42,10 +42,10 @@ export function diagramLayout(nodes: ReadableNode[], topology: FlowTopology): Di
   // Multiple bypasses may need independent tracks or ports. Keep their routing.
   if (detours.length > 1) return original
 
-  const inset = 12,
-    width = 192
-  const center = inset + (detours.length ? 24 : 0) + width / 2
-  const railX = center + width / 2 + 28
+  const inset = sidebar ? 6 : 12,
+    width = sidebar ? 170 : 192
+  const center = inset + (detours.length ? (sidebar ? 16 : 24) : 0) + width / 2
+  const railX = center + width / 2 + (sidebar ? 18 : 28)
   let y = 22
   const originalById = new Map(original.nodes.map((box) => [box.id, box]))
   const placed = order.map((id) => {
@@ -53,9 +53,10 @@ export function diagramLayout(nodes: ReadableNode[], topology: FlowTopology): Di
     const terminal = box.shape === 'terminal'
     const decision = box.shape === 'decision'
     const helper = box.source?.kind === 'group' && box.source.origin === 'helper'
-    const characters = helper ? 22 : 25
+    const characters = helper ? (sidebar ? 17 : 22) : (sidebar ? 19 : 25)
     const rows = Math.ceil(box.label.length / characters)
-    const height = terminal ? 25 : decision ? 74 : Math.max(34, 13 + rows * 15)
+    const estimate = terminal ? 25 : decision ? Math.max(74, 24 + Math.ceil(box.label.length / 14) * 15) : Math.max(34, 13 + rows * 15)
+    const height = Math.max(estimate, contentHeights?.get(id) ?? 0)
     const result = { ...box, width: terminal ? 64 : width, height, x: center, y: y + height / 2 }
     y += height + (decision ? 26 : 18)
     return result
@@ -88,7 +89,7 @@ export function diagramLayout(nodes: ReadableNode[], topology: FlowTopology): Di
     width: railX + errorEnd.width / 2 + inset,
     height: end.y + end.height / 2 + 18,
     compact: true,
-    rail: { x: railX, top: Math.min(...errorLines.map((line) => line.y)), end: errorEnd.y - errorEnd.height / 2 },
+    rail: { x: railX, labelX: center + width / 2 + 4, top: Math.min(...errorLines.map((line) => line.y)), end: errorEnd.y - errorEnd.height / 2 },
   }
 }
 

@@ -1,5 +1,6 @@
-import { cloneElement, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
+import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useEscapeToClose } from './Overlays'
 import { clampToViewport } from '@/shared/lib/viewport'
 
 // Lightweight, instant tooltip. The app otherwise leans on native `title`, which
@@ -44,12 +45,12 @@ export type TooltipGate = (el: Element) => boolean
 export function Tooltip({
   label,
   placement = 'bottom',
-  snippet,
+  body,
   showIf,
   children,
 }: {
   label: string
-  snippet?: string
+  body?: ReactNode
   placement?: 'top' | 'bottom'
   showIf?: TooltipGate
   children: ReactElement
@@ -59,7 +60,12 @@ export function Tooltip({
   const tipRef = useRef<HTMLDivElement>(null)
   const tipId = useId()
 
+  const dismissTimer = useRef<number | undefined>(undefined)
+  const cancelDismiss = () => window.clearTimeout(dismissTimer.current)
+  useEffect(() => cancelDismiss, [])
+
   const show = (el: Element) => {
+    cancelDismiss()
     if (showIf && !showIf(el)) return
     // Position against the marked sub-element when the child names one; the
     // hover target stays whatever the caller wrapped.
@@ -67,29 +73,44 @@ export function Tooltip({
     setAnchor({ top: r.top, bottom: r.bottom, centerX: r.left + r.width / 2 })
     setCoords(null)
   }
-  const hide = () => { setAnchor(null); setCoords(null) }
+  const hide = () => { cancelDismiss(); setAnchor(null); setCoords(null) }
+  const leave = () => {
+    cancelDismiss()
+    if (body) dismissTimer.current = window.setTimeout(hide, 140)
+    else hide()
+  }
+  const rich = Boolean(body)
+  useEscapeToClose(hide, rich && Boolean(anchor))
 
   // Measure the rendered tip and clamp it inside the viewport before paint.
   useLayoutEffect(() => {
     if (!anchor || !tipRef.current) return
-    const { width, height } = tipRef.current.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const left = clampToViewport({ left: anchor.centerX, right: anchor.centerX }, width, 'center', vw, EDGE)
-    let top = placement === 'top' ? anchor.top - GAP - height : anchor.bottom + GAP
-    // Flip to the other side if the preferred placement overflows vertically.
-    if (top < EDGE) top = anchor.bottom + GAP
-    if (top + height > vh - EDGE) top = Math.max(EDGE, anchor.top - GAP - height)
-    setCoords({ top, left })
-  }, [anchor, placement, label])
+    const tip = tipRef.current
+    const rect = anchor
+    function place() {
+      const { width, height } = tip.getBoundingClientRect()
+      const left = clampToViewport({ left: rect.centerX, right: rect.centerX }, width, 'center', window.innerWidth, EDGE)
+      let top = placement === 'top' ? rect.top - GAP - height : rect.bottom + GAP
+      if (top < EDGE) top = rect.bottom + GAP
+      if (top + height > window.innerHeight - EDGE) top = Math.max(EDGE, rect.top - GAP - height)
+      setCoords(previous => previous?.top === top && previous.left === left ? previous : { top, left })
+    }
+    place()
+    // A mounted code editor can change size after its fonts and token styles arrive.
+    if (rich && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(place)
+      observer.observe(tip)
+      return () => observer.disconnect()
+    }
+  }, [anchor, placement, label, rich])
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const props = (children as ReactElement<any>).props ?? {}
   const child = cloneElement(children as ReactElement<Record<string, unknown>>, {
-    ...(snippet && anchor ? { 'aria-describedby': [props['aria-describedby'], tipId].filter(Boolean).join(' ') } : {}),
-    onKeyDown: (e: { key: string }) => { if (e.key === 'Escape') hide(); props.onKeyDown?.(e) },
+    ...(body && anchor ? { 'aria-describedby': [props['aria-describedby'], tipId].filter(Boolean).join(' ') } : {}),
+    onKeyDown: (e: { key: string }) => { if (!rich && e.key === 'Escape') hide(); props.onKeyDown?.(e) },
     onMouseEnter: (e: { currentTarget: Element }) => { show(e.currentTarget); props.onMouseEnter?.(e) },
-    onMouseLeave: (e: unknown) => { hide(); props.onMouseLeave?.(e) },
+    onMouseLeave: (e: unknown) => { leave(); props.onMouseLeave?.(e) },
     onFocus: (e: { currentTarget: Element }) => { show(e.currentTarget); props.onFocus?.(e) },
     onBlur: (e: unknown) => { hide(); props.onBlur?.(e) },
   })
@@ -100,6 +121,9 @@ export function Tooltip({
       {anchor && createPortal(
         <div
           ref={tipRef}
+          className={rich ? 'cl-source-tooltip' : undefined}
+          onMouseEnter={rich ? cancelDismiss : undefined}
+          onMouseLeave={rich ? leave : undefined}
           role="tooltip"
           id={tipId}
           style={{
@@ -113,9 +137,9 @@ export function Tooltip({
             // it never flashes at an unclamped position.
             visibility: coords ? 'visible' : 'hidden',
             zIndex: 300,
-            pointerEvents: 'none',
-            maxWidth: snippet ? 'min(480px, calc(100vw - 16px))' : 260,
-            padding: '4px 8px',
+            pointerEvents: rich ? 'auto' : 'none',
+            maxWidth: rich ? 'calc(100vw - 16px)' : 260,
+            padding: rich ? 0 : '4px 8px',
             borderRadius: 6,
             fontSize: 11.5,
             lineHeight: 1.35,
@@ -129,8 +153,7 @@ export function Tooltip({
             boxShadow: 'var(--shadow-popover)',
           }}
         >
-          {label}
-          {snippet && <pre className="cl-flow-snippet">{snippet}</pre>}
+          {rich ? <><div className="cl-source-tooltip-header">{label}</div>{body}</> : label}
         </div>,
         document.body,
       )}

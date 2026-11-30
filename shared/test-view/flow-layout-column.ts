@@ -5,7 +5,7 @@ interface SizedBox extends FlowBox { width: number; height: number }
 /** Keep source order in large sections. Long edges to the same destination
  * share a rail, so every possible exception can reach one error terminator
  * without introducing a chain of invisible ranking nodes per statement. */
-export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge[]) {
+export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge[], sidebar = false) {
   const rows = new Map(boxes.map((box, i) => [box.id, i]))
   const intervals = new Map<string, { first: number; last: number; lane: number; back: boolean }>()
   const branches = new Map<string, number>()
@@ -13,7 +13,9 @@ export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge
   // emitted an exception edge first.
   const adjacent = new Map<string, FlowEdge>()
   for (const edge of edges) {
-    if (rows.get(edge.to) === rows.get(edge.from)! + 1 && !adjacent.has(edge.from)) adjacent.set(edge.from, edge)
+    if (rows.get(edge.to) !== rows.get(edge.from)! + 1) continue
+    const prior = adjacent.get(edge.from)
+    if (!prior || prior.kind === 'exception') adjacent.set(edge.from, edge)
   }
   const routes = edges.map(edge => {
     const from = rows.get(edge.from)!
@@ -41,7 +43,11 @@ export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge
   const labelWidth = edges.reduce((w, edge) => Math.max(w, edge.label.length * 7 + 12), 32)
   const half = boxes.reduce((w, box) => Math.max(w, box.width / 2), 0)
   const margin = 12
-  const sideWidth = (lanes: number[]) => lanes.length ? labelWidth + lanes.length * 16 : 0
+  // In a sidebar, print the branch name below its source and reserve only
+  // the gutter for wires. Even a many-way switch fits the same column.
+  const gutter = sidebar ? 10 : labelWidth
+  const spacing = (lanes: number[]) => sidebar ? Math.min(8, 32 / Math.max(1, lanes.length)) : 16
+  const sideWidth = (lanes: number[]) => lanes.length ? gutter + lanes.length * spacing(lanes) : 0
   const x = margin + sideWidth(ends.back) + half
   let y = margin
   const placed = boxes.map(box => {
@@ -55,11 +61,11 @@ export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge
     const start = { x, y: from.y + from.height / 2 }
     const target = { x, y: to.y - to.height / 2 }
     const labelY = start.y + 12 + 16 * port
-    if (!rail) return { ...edge, x: x + labelWidth / 2, y: labelY, points: [start, target] }
+    if (!rail) return { ...edge, x: x + (sidebar ? 32 : labelWidth / 2), y: labelY, points: [start, target] }
     const sign = rail.back ? -1 : 1
-    const side = x + sign * (half + labelWidth + rail.lane * 16)
+    const side = x + sign * (half + gutter + rail.lane * spacing(rail.back ? ends.back : ends.forward))
     const entry = { x: x + sign * (to.width / 2 - (to.shape === 'io' ? 6 : 0)), y: to.y }
-    return { ...edge, x: x + sign * (half + labelWidth / 2), y: labelY - 5,
+    return { ...edge, x: x + sign * (sidebar ? half / 2 : half + labelWidth / 2), y: labelY - 5,
       points: [start, { x, y: labelY }, { x: side, y: labelY }, { x: side, y: entry.y }, entry] }
   })
   return { nodes: placed, edges: lines, width: x + half + sideWidth(ends.forward) + margin, height: y }

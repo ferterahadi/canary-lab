@@ -63,3 +63,17 @@ it('uses the authored Playwright labels at the loop and timer source lines', () 
   expect(nodes).toMatchObject([{ kind: 'loop', source: { startLine: 2 }, flow: { label: 'Before deadline?' },
     children: [{ source: { startLine: 3 }, flow: { label: 'Wait 3 s' } }] }])
 })
+
+it('derives an object caption from the helper in the inspected revision', () => {
+  const file = path.join(dir, 'case.spec.ts')
+  const helper = path.join(dir, 'adapter.ts')
+  const source = "import { send as deliver } from './adapter'\ntest('use object', () => { const seed = { key: 3 }; deliver(seed) })"
+  function caption() {
+    return extractTestsFromSource(file, source, undefined, suiteHelperResolver(dir), { kind: 'working-tree' })
+      .tests[0].readable.nodes[0].flow?.caption
+  }
+  fs.writeFileSync(helper, "export const send = (input) => fetch('/items', { method: 'PUT', body: JSON.stringify(input) })")
+  expect(caption()).toBe('Prepare the request body for PUT /items.')
+  fs.writeFileSync(helper, "import { expect } from '@playwright/test'; export function send(input) { expect(result).toMatchObject(input) }")
+  expect(caption()).toBe('Define the fields the assertion expects.')
+})

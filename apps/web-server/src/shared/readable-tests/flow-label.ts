@@ -1,4 +1,7 @@
 import ts from 'typescript'
+import type { SemanticContext } from '../controlled-english/semantic-context'
+import type { ResolveSuiteHelper } from './suite-helpers'
+import { statementCaption } from './reader-statement-caption'
 import type { ReadableFlowLabel, ReadableNode } from '../../../../../shared/readable-tests/types'
 import { authoredStepLabel, callFromExpression, callFromStatement } from './call-syntax'
 
@@ -85,34 +88,67 @@ export function flowLabel(s: ts.Statement, node: ReadableNode): ReadableFlowLabe
 
 /** Keep the compact reading label independent of the execution label used by
  * saved reports and step counters. Units and comparisons come from the AST. */
-export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel): string | undefined {
+export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel, context: SemanticContext, node: ReadableNode, resolve: ResolveSuiteHelper): string | undefined {
   const call = callFromStatement(s)
   const callee = call?.expression
+  if (authoredStepLabel(call) !== undefined) return flow.label
+  // A qualified matcher (not/resolves/rejects/custom modifiers) has different
+  // semantics. Keep the chain and arguments intact unless its form is known.
+  if (flow.kind === 'check' && call && callee && ts.isPropertyAccessExpression(callee)
+    && !ts.isCallExpression(callee.expression)) return 'Check ' + call.getText()
   if (flow.kind === 'check' && call && callee && ts.isPropertyAccessExpression(callee) && ts.isCallExpression(callee.expression)) {
     const left = callee.expression.arguments[0], right = call.arguments[0]
-    if (!left || !right) return
+    if (!left) return 'Check ' + call.getText()
     const actual = ts.isPropertyAccessExpression(left) && left.name.text === 'length'
       ? subject(left.expression) + ' length' : subject(left)
     const matcher = callee.name.text
-    if (actual === 'elapsed ms' && ts.isNumericLiteral(right) && matcher === 'toBeLessThan') {
+    if (!right) {
+      const predicates: Record<string, string> = { toBeTruthy: 'is truthy', toBeFalsy: 'is falsy',
+        toBeDefined: 'is defined', toBeUndefined: 'is undefined', toBeNull: 'is null', toBeNaN: 'is NaN',
+        toBeVisible: 'is visible', toBeHidden: 'is hidden', toBeEnabled: 'is enabled', toBeDisabled: 'is disabled' }
+      const predicate = predicates[matcher]
+      return predicate ? 'Check ' + left.getText() + ' ' + predicate : 'Check ' + call.getText()
+    }
+    if (call.arguments.length > 1) return 'Check ' + call.getText()
+    if (ts.isPropertyAccessExpression(left) && left.name.text === 'elapsedMs' && ts.isNumericLiteral(right) && matcher === 'toBeLessThan') {
       const ms = Number(right.text)
       const duration = ms < 1000 ? ms + ' ms' : ms / 1000 + (ms === 1000 ? ' second' : ' seconds')
       return 'Check response time is under ' + duration
     }
     const http = actual === 'status' && /\b(GET|POST|PUT|PATCH|DELETE|HTTP)\b/.test(callee.expression.arguments[1]?.getText() ?? '')
-    const label = http ? 'HTTP status' : actual
+    const label = http ? 'HTTP status' : ts.isCallExpression(left) || ts.isElementAccessExpression(left) ? left.getText() : actual
     if (matcher === 'toBe' || matcher === 'toEqual') {
-      if (ts.isCallExpression(right) && right.expression.getText() === 'expect.any' && right.arguments.length === 1)
+      if (ts.isCallExpression(right) && right.expression.getText() === 'expect.any' && right.arguments.length === 1 && ts.isIdentifier(right.arguments[0]))
         return 'Check ' + label + ' is a ' + subject(right.arguments[0])
-      return 'Check ' + label + ' is ' + subject(right)
+      return 'Check ' + label + ' is ' + expectedValue(right)
     }
     const comparison: Record<string,string> = { toBeGreaterThan:'is greater than',toBeGreaterThanOrEqual:'is at least',
       toBeLessThan:'is under',toBeLessThanOrEqual:'is at most' }
-    if (comparison[matcher]) return 'Check ' + label + ' ' + comparison[matcher] + ' ' + subject(right)
+    if (comparison[matcher]) return 'Check ' + label + ' ' + comparison[matcher] + ' ' + expectedValue(right)
+    return 'Check ' + left.getText() + ' with ' + matcher + '(' + call.arguments.map(a => a.getText()).join(', ') + ')'
   }
   if (ts.isIfStatement(s)) {
-    if (ts.isPropertyAccessExpression(s.expression)) return 'Check whether ' + subject(s.expression) + ' is set'
-    return 'Check whether ' + question(s.expression).replace(/\?$/, '').replace(/^./, c=>c.toLowerCase())
+    const condition = s.expression
+    if (ts.isBinaryExpression(condition)) {
+      const operators: Record<string, string> = { '===': 'is', '!==': 'differs from', '==': 'loosely equals', '!=': 'does not loosely equal',
+        '<': 'is less than', '<=': 'is at most', '>': 'is greater than', '>=': 'is at least' }
+      const relation = operators[condition.operatorToken.getText()]
+      if (relation) {
+        const left = condition.left, right = condition.right
+        // Keep qualifiers when both operands have the same property name.
+        const readableLeft = ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)
+          && ts.isIdentifier(right) && /^[A-Z][A-Z_0-9]+$/.test(right.text)
+        return 'Check whether ' + (readableLeft ? subject(left) : left.getText()) + ' ' + relation + ' '
+          + (readableLeft ? words(right.text) : expectedValue(right))
+      }
+    }
+    return 'Check whether ' + condition.getText() + ' is truthy'
+  }
+  if ((flow.kind === 'io' || flow.kind === 'return-io') && call && callee && ts.isPropertyAccessExpression(callee)) {
+    const verb = callee.name.text.toUpperCase()
+    const route = call.arguments[0]?.getText()
+    if (verb === 'FETCH') return (flow.kind === 'return-io' ? 'Return response from ' : 'Fetch ') + call.getText()
+    return (flow.kind === 'return-io' ? 'Return response from ' : 'Send ') + verb + (route ? ' ' + route : ' request')
   }
   if (call && callee && ts.isIdentifier(callee) && callee.text === 'call' && call.arguments[0]) return 'Call ' + subject(call.arguments[0])
   if (ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
@@ -123,14 +159,14 @@ export function readerCaption(s: ts.Statement, flow: ReadableFlowLabel): string 
       const duration = ms < 1000 ? ms + ' ms' : ms / 1000 + (ms === 1000 ? ' second' : ' seconds')
       return 'Set ' + subject(left).replace(/ iso$/, ' time') + ' to ' + duration + ' ago'
     }
-    if (ts.isPropertyAccessExpression(right) || ts.isIdentifier(right)) {
-      const destination = ts.isPropertyAccessExpression(left) ? left.expression.getText() : undefined
-      return subject(left) === subject(right) && destination ? 'Save ' + subject(right) + ' to ' + destination :
-        'Save ' + subject(right) + ' to ' + subject(left)
-    }
   }
-  if (ts.isVariableStatement(s) && s.declarationList.declarations.length === 1) {
-    const {name,initializer} = s.declarationList.declarations[0]
-    if (initializer && ts.isPropertyAccessExpression(initializer)) return 'Read ' + words(name.getText())
+  if (node.kind === 'group' && node.origin === 'helper' && call && callee) {
+    const args = call.arguments.map(a => a.getText()).join(', ')
+    return 'Call ' + callee.getText() + (args.length <= 38 ? '(' + args + ')' : '')
   }
+  return statementCaption(s, context, resolve)
+}
+
+function expectedValue(value: ts.Expression) {
+  return ts.isStringLiteralLike(value) ? JSON.stringify(value.text) : value.getText()
 }
