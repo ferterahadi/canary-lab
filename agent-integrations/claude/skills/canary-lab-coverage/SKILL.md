@@ -1,92 +1,24 @@
 ---
 name: canary-lab-coverage
-description: Use when working the Canary Lab semantic coverage ledger — "what's actually tested?", "map coverage for <feature>", "refresh the PRD summary", "close the coverage gaps", "add this plan/spec to the feature docs" — through the coverage MCP tools (write/list/delete_feature_doc, start/submit_external_summary, start/submit_external_coverage, get_feature_coverage, clear_prd_summary). For writing new tests use canary-lab-author.
+description: Read or refresh requirement coverage, map existing tests, or update requirement documents and their summary. An explicit /canary-lab-coverage runs the mapping workflow.
 type: skill
 ---
 
 # Canary Lab — Semantic Coverage Ledger
 
-## User input through MCP 2.0
-
-Use the native Canary connector in the requesting chat so SDK 2.0 elicitation
-(`input_required`) reaches the human there. Do not substitute a shell MCP client,
-answer a form yourself, or recreate the question in chat. Existing explicit
-instructions and autopilot choices still apply without another ask.
-
-Form decisions have one shared record. The native form links to the same approval
-in Canary Notifications. On `needs-input`
-with `approvalId` and `reviewUrl`, show that link and call `wait_for_approval` with
-the ID; repeat on `still_waiting`. The human answers once in either surface.
-A browser answer resolves the server decision; some clients keep their native
-form visible until the human dismisses it. Dismissal then returns the stored
-result. Client decline/cancel alone does not represent a human decision.
-
-Without an `approvalId`, leave `needs-input` pending after decline/cancel, stale
-input, or an unfinished UI action; do not automatically retry or repeat the
-question. Setup/reconnection can use chat while MCP is unavailable. Never collect
-passwords, API keys, or access tokens in chat or form elicitation; use the returned
-Canary UI URL for secret entry.
-
-## MCP Invocation
-
-Setup and the plugin expose one public Canary Lab MCP tool: `exec` (usually
-rendered as `mcp__Canary_Lab__exec`). Every
-Canary Lab tool name below is the exact `command` value, not a separate public
-tool. For a feature-scoped command, replace both placeholders in this shape:
-
-```json
-{"command":"<exact_tool_name>","arguments":{"feature":"<feature_name>"}}
-```
-
-This is the envelope shape, not every command's complete schema. Add the
-fields that command declares inside `arguments`; call `describe_tool` when a
-field is uncertain.
-
-Never invent a wrapper verb such as `learn` or `call`, embed JSON in a command
-string, or turn arguments into flags. Keep fields such as `confirm: true` inside
-`arguments`. Use `list_tools`, `search_tools`, or `describe_tool` as the
-`command` when discovery is needed. A deliberately selected focused or `full`
-profile still exposes atomic tools for debugging; the setup-installed path is
-`compact` + `exec`.
-
-This client reads the docs/tests and submits requirements + mappings; Canary
-Lab writes the tags and computes the ledger. These tools arrive via the
-Canary Lab MCP server. If this client is already connected (the plugin
-connects with `compact`), skip this step. To configure the same connection
-manually: `npx canary-lab mcp --profile compact`. Use this to answer "what's actually
-tested?" — coverage is claim-based: a tag claims a test maps to each
-requirement and its declared paths, regardless of run results. When the
-feature has a recorded run the ledger also carries an additive **proven**
-axis (`provenPct`, `totals.proven`, per-requirement/path `proven`,
-`provenRunId`): covered = a tag claims it; proven = the covering test
-actually passed in the latest run (omitted when no run is recorded).
-A path or variant cell also carries `failed` — no claiming test passed and
-at least one FAILED in that run. That is a broken promise, distinct from an
-unkept one (nothing has run it yet); fix the app, never the test. A pass
-wins, so `failed` is never true alongside `proven`.
-The ledger also carries the **time axis**: per requirement an `enforcement`
-block — `state`, `provenAt` (the newest run in which every mapped test
-passed), `testsChangedAt` (the last classified spec edit on a mapped test, with
-its verdict), `wordingChangedAt` — where `state` is one of:
-
-| `state` | Meaning |
-| --- | --- |
-| `proven-unchanged` | A green run over every mapped test is newer than both the tests' and the wording's last change |
-| `tests-weakened` | A mapped test was classified weaker AFTER the proof — the run that proved it never saw the weaker test |
-| `proof-stale` | A mapped test changed after the proof (or no run ever proved it) and no green run has followed |
-| `wording-ahead` | The wording moved after the tests and the proof — the tests may no longer test what it says |
-
-The ledger-level `enforcement` rolls it up (`provenUnchanged`/`total` for
-`runId`). Report these states as Canary derived them, never a claim of your
-own. A `tests-weakened` requirement is fixed by restoring the assertion — the
-weaker edit is exactly what the proof never saw — never by re-running.
-
 ## Workspace Bootstrap
 
-1. Find the LIVE server first: read `~/.canary-lab/active-servers.json`, which records `projectRoot`, `port` and `pid` for every UI that registered. A stopped server's entry LINGERS — the file is only rewritten when the next server registers — so an entry is a candidate, not proof: the health check below is what confirms it. One entry → that is your server and its `port`. Several → take the one whose `projectRoot` is the workspace the user means. None → fall back to `~/.canary-lab/workspaces.json` (Windows: `%USERPROFILE%\.canary-lab\workspaces.json`): one workspace → use it, several → ask which, none → ask the user to run `npx canary-lab setup`. Do NOT start from a guessed port.
-2. Then CONFIRM it is the right server: `curl -s http://127.0.0.1:<port>/mcp/health` and check that `projectRoot` is the workspace you intended. A healthy response does **not** settle the question on its own — a stale UI left behind by a demo or a tarball smoke test answers a port just as convincingly as the right one, and that is how a flight ends up running in someone's throwaway workspace. `projectRoot` matches what you intended → continue and tell the user which workspace. It names a DIFFERENT workspace → this is the wrong server; go back to step 1 rather than adopting it. It is under a temp directory (`/tmp`, `/private/var/folders`, `%TEMP%`) → never auto-select it; those are throwaway demo workspaces, so use one only when the user names it explicitly. Only when no live server serves the workspace you want does one need starting.
-3. If the health check fails, start `npx canary-lab ui` from the workspace in a visible long-running terminal; if this client cannot run long-lived commands, ask the user to run `npx canary-lab ui` from the workspace and confirm when it's up.
-4. A healthy `/mcp/health` means the server is live. On the setup-installed `compact` profile, atomic names such as `get_feature_coverage` are deliberately absent from `tools/list`; only `exec` is public. Call `exec` with `{"command":"list_tools","arguments":{}}` before concluding the connection is missing. Only an unknown-tool error for `exec` means this session is not connected — ask the user to run `npx canary-lab setup --force` and reconnect/restart the client, then retry. Never drive `/mcp` with a hand-written HTTP/JSON-RPC client (curl included; the health check above is the only direct HTTP use): a custom client bypasses client detection and reconnect handling.
+Once per connection, match the intended workspace to `projectRoot` in `~/.canary-lab/active-servers.json` and confirm it at `GET /mcp/health` on the recorded port. Recheck after a reconnect or workspace change. If no live entry matches, consult `~/.canary-lab/workspaces.json`; resolve ambiguity with the user. Use a temporary workspace only when explicitly named. For a registered but stopped workspace, start `npx canary-lab ui` there (do not pass `--port`), then verify the root. An empty registry needs `npx canary-lab setup`.
+
+In the setup-installed compact profile, only `exec` is public (`mcp__Canary_Lab__exec`). Use the exact `command` value and replace the example suite, run or session with the real one. Example for this workflow:
+
+```json
+{"command":"get_feature_coverage","arguments":{"feature":"checkout"}}
+```
+
+On invalid arguments call `describe_tool` with `{"command":"<tool-name>"}` and correct the call. Use the native connector; health is the only direct HTTP request. If `exec` itself is missing on a compact connection, reconnect after `npx canary-lab setup --force`. Explicit focused/full profiles expose individual tools.
+
+Use native elicitation for unresolved human choices. On `needs-input` with `approvalId`, show `reviewUrl` and call `wait_for_approval(approvalId)`, repeating on `still_waiting`. Without an ID, decline/cancel or stale input leaves the choice pending. Never answer the form yourself or repeat it in chat. Use the returned UI for secrets.
 
 ## Arguments
 
@@ -129,6 +61,8 @@ historical enforcement proof are separate; an old pass cannot conceal a newer
 failure. Do not clear summaries, weaken tests or launch paid work just to remove
 a freshness warning.
 
+For a read-only question, report the measured state and label stale or unavailable evidence. Start jobs only for execution requests.
+
 **Start by reading the ledger, not by regenerating it**: call
 `get_feature_coverage(feature)` first and branch on `state`:
 
@@ -156,52 +90,7 @@ a freshness warning.
   Preserve previous user choices. Never invent requirements or infer them from
   code/tests without authorization. A confidence percentage is not source evidence.
 
-**Step 1 — PRD summary** (only when stale/absent; author it YOURSELF; no local agent):
-
-Choose one stable `session_id` before the first start call and reuse it for
-both externally driven jobs in this conversation.
-
-1. `start_external_summary(feature, session_id)` → first follow any
-   `needs-document-discovery` result, including for linked or changed documents.
-   Once sources are resolved, it returns a `jobId`, selected source-doc paths,
-   the previous requirement ids to PRESERVE, and a `prompt`.
-2. Read each doc in the returned paths; extract the testable requirements.
-3. `submit_external_summary(jobId, requirements[, variantDimension])`.
-
-- Follow the returned `prompt`'s schema exactly: every requirement needs
-  `title`, `text`, and `pathTypes` (`kind`, `happyPath`, `unhappyPath`,
-  `variants`, `variantsNA`, `strictnessLadder` are optional; echo a prior
-  requirement `id` to PRESERVE it, omit for a new one).
-- If the feature has ONE cross-cutting dimension a requirement must hold
-  across (channel/tenant/region/…), also pass `variantDimension {name,
-  values}` and set each spanning requirement's `variants` — a requirement
-  that claims "all 4 channels" but is tested on one is `variant-incomplete`,
-  not covered.
-- Canary reconciles ids against the prior summary (surviving ids preserved;
-  new ones get fresh ids; dropped ones marked deprecated) and writes
-  `docs/_prd-summary.{json,md}` — it never re-derives the requirements.
-- The job is async + single-flight per feature and shows live in the GUI:
-  the suite's Flight page carries it on the matching stage (the summary on
-  Requirements, the mapping on Test authoring & coverage) — that view is
-  read-only while this client drives; the user monitors there, you act here.
-- If `start_external_summary` or `start_external_coverage` returns
-  `type: "getting_started_busy"`, a Getting Started demo already owns the
-  workspace — follow the active target it returns; do not start another
-  workflow.
-- Re-run whenever the ledger's `state` reports the summary `stale`
-  (`state.drift.changedDocs` names which docs moved) — ids are preserved, so
-  existing tags keep resolving.
-- `list_feature_docs(feature)` shows what feeds the PRD; `write_feature_doc`
-  adds a source doc and `delete_feature_doc(feature, relPath)` removes one.
-  Source docs are `.txt`/`.pdf`/`.docx` extracted to markdown on import.
-- `clear_prd_summary(feature)` resets coverage to a blank slate — removes the
-  generated summary **and** strips the `@req-*`/`@path-*`/`@variant-*` tags
-  from the specs (other tags kept; an emptied tag list reverts the test to
-  its pre-coverage shape), so a re-map starts clean instead of inheriting
-  stale tags (the UI "Redo from the start" does the same).
-- If your client supports subagents, give each a subset of docs to read and
-  merge their extracted requirements; otherwise read serially. Either way
-  call `submit_external_summary` exactly once.
+For Step 1, follow [requirements summary](references/summary.md), then continue with mapping.
 
 **Step 2 — coverage mapping** (map it YOURSELF; no local agent), after the
 PRD summary exists:
@@ -279,3 +168,5 @@ same computation.
 - The time axis reads run records, never a stored opinion: a `proof-stale` requirement is cleared by a green run, a `wording-ahead` one by matching tests passing after the wording change, a `tests-weakened` one by restoring the assertion.
 
 Broken document links are repaired before source discovery: the owning command elicits the moved file's new path on the Canary server. On `document-relinked`, retry that command with the same arguments. Keep the symlink and existing baseline; never omit the missing source or create recovery copies. Cancel/decline leaves work pending. Unsupported clients use Relink in the returned Canary UI.
+
+For run-backed evidence, report `provenPct` with its `provenRunId` when available. The latest-run failed or unexecuted cells and historical `enforcement` states answer different questions; name the source run and report the returned values.

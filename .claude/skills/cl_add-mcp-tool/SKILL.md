@@ -1,6 +1,6 @@
 ---
 name: cl_add-mcp-tool
-description: Use when adding, removing, renaming, or moving an MCP tool between profiles in apps/web-server/src/mcp/tool-groups/, when sizing what a tool RETURNS into the agent's context, or when the MCP smoke test fails with a tool-count or unknown-tool mismatch.
+description: Add, rename, remove, move, or resize a Canary MCP tool. Use for profile membership, response budgets, and tool-list smoke failures.
 ---
 
 # Adding or Moving a Canary Lab MCP Tool
@@ -68,13 +68,3 @@ huge slice of the window burned on one call.
   text mid-stream.
 - Don't justify a ceiling as a "pathological / won't-break-the-response guard" —
   that's the wrong mental model and it produces limits 50× too large.
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Skipping the smoke-test mirror arrays | Smoke test fails with a tool-count mismatch — or silently passes with stale coverage if you also "fixed" the count |
-| Editing `FULL_TOOLS` or `LIFECYCLE_TOOLS` in `tool-profiles.ts` | Both are computed there; the edit is dead code and the next reader is misled (the *smoke test's* lifecycle union IS hand-authored — that one you do update) |
-| Sizing a payload against the transport limit | A single tool call eats the agent's context; the fix is a path, not a bigger inline blob |
-| Duplicating route logic inside the tool | Drifts from the REST behavior (admission, collision, envset apply all live in the route) |
-| New result shape without updating instructions/skills | External agents invent their own loop — that's the bug `INSTRUCTIONS_BY_PROFILE` exists to prevent |

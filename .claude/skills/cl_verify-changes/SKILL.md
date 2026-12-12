@@ -1,23 +1,24 @@
 ---
 name: cl_verify-changes
-description: Use before claiming any canary-lab change works, when deciding which checks a change needs, or when tests/coverage behave strangely (coverage .tmp ENOENT, template edits not showing up, UI server running stale code).
+description: Choose checks that exercise a Canary change, including web typechecking, installed skill checks, tarball smoke, and live verification.
 ---
 
 # Verifying Canary Lab Changes
 
-Pick the lowest tier that actually exercises the change, then run every tier at or
-below it. "Tests pass" at the wrong tier proves nothing — template and server changes
-have failure modes unit tests can't see.
+Choose checks from the table below for the surfaces that actually changed. Packaging and live UI verification exercise different paths.
+
+For contributor guidance only, verify the generated copies with `npm run gen:agents -- --check` and `npm run gen:skills -- --check`. After changing a source, regenerate the affected mirror first (omit `-- --check`). Test the skill on a representative request and check its cited owner or command. The code and packaging checks below apply when those surfaces change.
 
 ## The ladder
 
 ### Tier 1 — always: unit tests + typecheck
 
 ```bash
-npx vitest run <paths touched by the change>
+npx vitest run <affected-test-files>
 npx tsc -p tsconfig.build.json --noEmit
 ```
 
+- Web changes also need `npm run typecheck:web`. For server-only modules outside the build graph, use `npm run typecheck:server`.
 - **Scope the run to what you changed.** The full suite is several hundred files; a bare
   `npx vitest run` is for release (`cl_release`), not for an iteration. Run the
   affected files plus anything that greps for the symbol you touched.
@@ -33,7 +34,7 @@ npx tsc -p tsconfig.build.json --noEmit
 
 ### Tier 2 — templates, packaging, exports: smoke the tarball
 
-Changes under `templates/`, `apps/web-server/prompts/`, `tools/*.mjs`, or
+Changes under `agent-integrations/`, `templates/`, `apps/web-server/prompts/`, `tools/*.mjs`, or
 `package.json` exports only reach consumers through the build
 (`templates/project/` → `dist/templates/`). Run:
 
@@ -49,15 +50,13 @@ server-restart cycle (`canary-apply`).
 **Default (shipped rule): don't run the cycle yourself — the user runs it.** Stop and
 ask the user to run `canary-apply` and restart the UI.
 
-**Exception — check for `cl_apply-local` first.** If that skill exists in this
-checkout, this machine has opted into running the cycle yourself: invoke it and
+**Exception — check for `cl_apply-local` first.** If the machine-local skill exists under the hidden Claude skills directory in this
+checkout (the Codex mirror deliberately excludes it), this machine has opted into running the cycle yourself: invoke it and
 verify end-to-end instead of handing off. It's gitignored, so its presence *is* the
 signal; absent → hand off as above. For an `apps/web`-only visual check you can skip
 both and use the Vite dev server (`canary-web-dev`) for HMR.
 
-Either way, confirm the server picked up the change before claiming it works: derive
-the port (never hardcode 7421 — see `cl_apply-local`), hit `GET /mcp/health`, then
-exercise the changed surface.
+For Vite, exercise the changed view on its dev server. For an installed-server claim, derive the workspace's live port, verify `projectRoot` at `GET /mcp/health`, and exercise the changed surface on that server.
 
 ### Tier 4 — heal-loop semantics
 
@@ -72,7 +71,7 @@ repair rule, artifact retention) live in `cl_run-evidence-invariants`.
 | Change touches | Run tiers |
 | --- | --- |
 | `shared/`, `apps/web-server/src/features/**` logic | 1 |
-| `templates/`, `apps/web-server/prompts/`, `tools/`, packaging | 1 + 2 |
+| `agent-integrations/`, `templates/`, `apps/web-server/prompts/`, `tools/`, packaging | 1 + 2 |
 | `apps/web-server/**` / `apps/web/**` needing live proof | 1 (+2 if templates/prompts) + 3 |
 | MCP run-loop semantics | 1 + 3 + 4, plus `cl_sync-agent-surfaces` |
 | Run evidence: counts, artifacts, export status | 1 + 4, plus `cl_run-evidence-invariants` |
@@ -110,14 +109,3 @@ find agent-integrations -name SKILL.md | wc -l                          # what a
 
 > If your change makes a doc sentence false, fixing the doc is part of the
 > change — not a follow-up.
-
-## Common mistakes
-
-| Mistake | Reality |
-| --- | --- |
-| Running the full suite and reading exit 143 as green | Wall-clock kill, not a pass — scope the run and re-check |
-| Running `canary-apply` when `cl_apply-local` is absent | That's the shipped rule — the user controls the cycle; hand off |
-| Handing off when `cl_apply-local` IS present | You're stalling on work this machine authorized you to do |
-| Verifying a template or prompt edit with unit tests only | Consumers get `dist/`; only `smoke:pack` proves the copy |
-| Adding a v8 ignore pragma to make coverage pass | Almost always wrong — delete the arm or write the test. The one exception (an unreachable defence-in-depth guard) needs a `-- reason` AND a `check:conventions` allowlist entry; see `cl_code-conventions` |
-| Retrying flaky coverage as-is | Known `.tmp` race — use `--no-file-parallelism` |

@@ -41,8 +41,10 @@ coverage ledger compute verdicts; agents produce candidate artifacts and fixes.
 - Package internals ship as compiled code in `dist/` (built by `npm run build`:
   `tools/gen-agents-md.mjs` → `tools/gen-codex-skills.mjs` → `tools/clean-dist.mjs`
   → `tsc -p tsconfig.build.json` → `tools/prepare-assets.mjs` → Vite build for the
-  web UI). The two `gen-*` steps are generators: `AGENTS.md` and the Codex copies of
-  the shipped skills are build outputs, not hand-edited files.
+  web UI). `gen-agents-md` mirrors `CLAUDE.md` to `AGENTS.md`. The skills generator
+  mirrors contributor skills from Claude to Codex. For shipped workflows it
+  copies Markdown from `agent-integrations/claude/skills/` to Codex and plugin
+  channels, preserving Codex picker metadata.
 - Scaffold templates live in `templates/project/` and are **copied into
   `dist/templates/` during build** by `tools/prepare-assets.mjs`. Editing a template
   without rebuilding does nothing for consumers — `npm run smoke:pack` is the
@@ -516,11 +518,10 @@ Key `apps/web-server/src/features/runs/logic/runtime/` modules:
 
 ### Feature boundaries and per-feature layout
 
-The two apps share an **eight-feature spine** — `runs`, `coverage`, `flights`,
-`wizard`, `evaluation`, `config`, `portify`, and `benchmark`. The server also has
-`agent-sessions` and `version`; the web app also has `cleanup`. Shared agent
-views and sockets live in `apps/web/src/shared/` because several web features
-render the same agent-session data. The two sides enforce ownership differently.
+Start with the feature that owns the behavior. Related server and web features often
+share a name. The server's `apps/web-server/src/server.ts` wires the feature
+registrars together. The web import checker in `tools/check-feature-boundaries.mjs`
+defines which feature files another web feature may consume.
 
 **Server features are registrars, not re-export barrels.** Each
 `apps/web-server/src/features/<name>/index.ts` exports `register(app, ctx)` and
@@ -553,14 +554,14 @@ package (published types, shared with the CLI). `@/shared/` is the web app's own
 `apps/web/src/shared/`. A lint or codemod written against the wrong one passes
 while enforcing nothing.
 
-**Which subdirs a feature has is deliberate, not uniform.** `logic/` is
-universal on the server; `routes/` and `ws/` exist only where the feature serves
-HTTP or streams. On the web, `components/` is universal while `state/`, `api/`,
-`lib/` and `utils/` appear only where needed — web `config` is ~6,000 lines of
-components with no state or api layer, and that is correct. A feature with no
-realtime surface should **not** carry an empty `ws/`.
+**Create a layer when the feature needs it.** A server feature with no stream
+needs no `ws/` directory. A web feature can have components without a dedicated
+API client.
 
-**When a module belongs in `shared/`, not a feature.** If several features use a module and it imports no feature code, treat it as shared infrastructure. Shared agent views, sockets, atoms, and client branding already follow this rule. Two recorded cross-feature exemptions remain; `npm run check:boundaries` is the source of truth. Moving code into `apps/web/src/shared/api/**` or `shared/lib/**` also brings it into the 100% coverage gate.
+**When a module belongs in shared code.** Web-only code used across features
+that imports no feature code belongs in `apps/web/src/shared/`. Shared agent
+views and sockets are examples. For API and library modules, check the coverage
+include and exclude lists in `vitest.config.ts` when moving a file.
 
 ## Coverage freshness
 

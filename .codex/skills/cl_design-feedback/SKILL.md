@@ -1,38 +1,12 @@
 ---
 name: cl_design-feedback
-description: Use when asked to critique, review, or give design feedback on any Canary Lab web UI — a screenshot, a live screen, a Figma link, or a component ("review this design", "design feedback", "what do you think of this panel/dialog/pill"), so shared primitives and intentional choices aren't flagged as defects.
+description: Review an existing Canary UI or screenshot. Ground usability findings in the component, tokens, and shared styles.
 ---
 
 <!-- GENERATED FROM .claude/skills — DO NOT EDIT.
      Run `npm run gen:skills` after editing the source skill (the build does this too). -->
 
 # Giving Design Feedback on Canary Lab UI
-
-Critique is cheap to produce and expensive to act on. The trap is the confident
-finding made from a screenshot alone: it reads as insight, but a screenshot can't
-tell you whether what you're looking at is a *local* choice you can freely change,
-a *shared system primitive* whose change ripples across the app, or a *deliberate*
-decision the author already reasoned about. Voicing an ungrounded finding wastes
-the user's attention; *implementing* one creates churn and inconsistency.
-
-This skill is the companion to the `cl_ui-design-philosophy` skill: that one is for
-*building*; this one is for *judging*. Apply a critique framework (usability,
-hierarchy, consistency, a11y) — but ground each finding in the codebase first.
-
-## The failure this exists to prevent
-
-Critiquing the Portify "Plan" screen from a screenshot produced four findings.
-After reading the source, **only one survived**:
-
-| Finding from the screenshot | What the source said | Verdict |
-| --- | --- | --- |
-| "Glowing CTA looks marketing-y, flatten it" | It's `.cl-button-primary` — the global primary button used on every screen | ❌ Withdrawn — changing it makes this screen *inconsistent*, not better |
-| "Guarantees card is too airy, tighten it" | Rows were already `padding: 10px 16px` — inside the 8–12px density rule | ❌ Withdrawn — screenshot read airy from capture scale |
-| "Header/body widths are misaligned" | The stepper is intentionally centered above a centered column | ❌ Withdrawn — intent, not a bug |
-| "Content is vertically centered → CTA floats with dead space" | Real local layout decision, tall content | ✅ Real + in-scope; fixed |
-
-Three of four were noise that would have become churn. The screenshot was honest;
-the *judgment* was ungrounded.
 
 ## Before you voice a single finding
 

@@ -1,13 +1,13 @@
 ---
 name: cl_async-task-ux
-description: Use when adding a long-running background task to Canary Lab (anything that shouldn't block a REST request or the UI) — coverage generation, port-ification, spec/eval generation.
+description: Design a durable Canary background job. Use for start, single-flight admission, progress, reopen, and restart recovery.
 ---
 
 # Canary Lab Async-Task UX
 
 Long-running work (agent runs, multi-second generation, double-boot verification)
 must NOT block a REST handler or freeze the UI. Canary models it as a **background
-job**: start returns immediately, the job persists to disk, the UI/MCP poll it, and
+job**: start returns immediately, the job persists to disk, connected consumers observe it, and
 a server restart recovers it. Get this contract right by copying an existing impl —
 don't invent a new lifecycle.
 
@@ -51,14 +51,6 @@ Coverage jobs are the smallest complete example — read those two files first.
 Every async capability ships on BOTH the UI (REST) and MCP, against the same store
 (see `cl_add-mcp-tool`). Start + poll + list at minimum; accept/reject-style
 follow-ups if the job parks for human input. MCP tools may construct a fresh store
-over the same `logsDir` — the lock is the on-disk index, not the instance.
+for reads over the same `logsDir`. Route writes through the owning store or shared writer so connected consumers receive its events. An atomic file rename alone does not serialize competing admission decisions.
 
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| `await`-ing the driver in the start handler | Request blocks — the whole point is lost |
-| Single-flight enforced only by disabling the button | A second tab / an agent / a restart races a duplicate job |
-| Skipping `reconcileInterrupted` on boot | Crashed jobs show as live forever and hold the lock |
-| In-memory-only state | A restart loses history and re-openability |
-| Non-atomic manifest writes | A crash mid-write corrupts the job; readers throw |
+Exercise two competing starts, close/reopen the view, and restart mid-job. Verify the retained outcome, ownership, and a subsequent eligible start. Use `cl_live-state-sync` for missed updates.

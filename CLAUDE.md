@@ -85,77 +85,29 @@ copied to `dist/templates/` during build.
   [docs/COMMANDS.md](docs/COMMANDS.md) — user-facing docs (env switching incl.
   remote-URL testing, run output, CLI reference).
 
-## Skills — `.claude/skills/cl_*` (read before you touch the matching area)
+## Contributor skills — `.claude/skills/cl_*`
 
-These encode the project's conventions and taste. Whenever a task matches one,
-invoke the skill **before** acting — they hold invariants and design rules that
-are easy to miss by hand. (Claude: via the Skill tool. Codex: skills load
-natively.)
+Use the matching skill before changing its area. If the owner is unclear, start with `cl_reuse-shared-logic`. It maps requests to implementation owners, reusable primitives and tests.
 
-**Process / how to work**
-- `cl_code-conventions` — writing or reviewing any code here: the comment,
-  error, type, test and coverage conventions a linter can't express. The
-  mechanical half is enforced by `npm run check:conventions`, not by reading.
-- `cl_reuse-shared-logic` — about to add code/UI that resembles something already
-  here (a 2nd agent spawn, pill/dialog, store, parser, timeout): reuse or extend
-  one shared helper/component/primitive instead of copy-pasting a variant. Lists
-  the existing primitives; the agent-process runner is consolidated — keep it so.
-- `cl_manage-prompts` — adding/editing/moving an LLM prompt an agent spawn sends
-  (heal, wizard, portify, coverage/PRD, flights): every prompt is a template file
-  under `apps/web-server/prompts/`, loaded via `shared/prompts.ts` — never an
-  inline string in a `.ts` file.
-- `cl_scope-the-ask` — vague "improve/fix/polish X" request: look at the target
-  first, ask one open question; never fire an options menu guessing the goal.
-- `cl_verify-changes` — which checks a change needs before claiming it works;
-  the canary-apply hand-off; coverage/template/stale-server gotchas.
-- `cl_verify-the-premise` — about to act on a claim you didn't confirm (a plan /
-  spec / "follow-up" item, a "known gap", a "doesn't update live / isn't wired /
-  X is missing" report, a "these N are identical" assumption): confirm the
-  premise is true in today's code before building — the fix is often unneeded.
-- `cl_release` — publishing the package (`npm run publish:package`).
-
-**Run loop & MCP layer**
-- `cl_run-evidence-invariants` — touching anything that produces or reports a
-  verdict (counts, heal prompts/modes, run artifacts, exports, coverage math):
-  the rules that keep the output evidence rather than an agent's self-report.
-- `cl_add-mcp-tool` — add/remove/rename/move a tool in
-  `apps/web-server/src/mcp/tool-groups/`, size what a tool returns into the agent's
-  context, or fix tool-count / unknown-tool smoke fails.
-- `cl_sync-agent-surfaces` — after changing run-loop semantics (collision,
-  queue, boot sessions, heal claims, signal/rerun, pass counts, the repair
-  rule): keep MCP instructions, tool results, and the shipped `SKILL.md` files
-  in agreement — enumerate them, never work from a memorized file list.
-- `cl_flight-progress-model` — changing flight records, the flights index, or any
-  UI deciding whether a feature "has flown": progress is derived from stage
-  evidence, not from index membership.
-- `cl_add-sample-feature` — editing sample features under `templates/project/`
-  (feature.config.cjs, envsets, e2e specs); template changes ship via build.
-- `cl_async-task-ux` — adding a long-running background task (coverage,
-  portify, gen): the non-blocking · persistent · recoverable · re-openable ·
-  single-flight contract and the file-backed store pattern.
-
-**Web UI (`apps/web`) — design language & live behavior**
-- `cl_ui-design-philosophy` — building/restyling any panel, dialog, pill, card,
-  or full-screen view: reuse the token system and layout precedents; no new
-  component library; meaning carries the style.
-- `cl_design-feedback` — critiquing a UI (screenshot, live screen, Figma,
-  component): ground every finding in the component source + tokens before
-  voicing it; don't flag a shared primitive or intentional choice as a defect.
-- `cl_route-every-surface` — adding a new page/view or a dialog/modal to
-  `apps/web`: assign it a URL param so it's deep-linkable and survives refresh.
-  Covers the cold-load test (which dialogs to route), the two-tier URL schema,
-  and the hydration checklist + gotchas.
-- `cl_ws-driven-state` — changing a state producer, including routes, jobs, MCP
-  writes, direct files, and run results: publish through the owning store/event
-  path and trace delivery to every affected consumer.
-- `cl_live-state-sync` — changing any displayed or agent-consumed state: keep
-  open views and connected Claude/Codex workflows current, recover missed
-  changes, and verify updates without refresh or another user action.
-- `cl_surfacing-agent-work` — any UI showing an agent's progress/output (live
-  or historical): know what the agent actually produces before designing the
-  viewer.
-- `cl_locate-agent-session-logs` — touching how Canary finds/reads/builds a path
-  to a claude/codex CLI session log, or a "blank/stuck agent view": env-aware
-  config-dir resolvers (CLAUDE_CONFIG_DIR/CODEX_HOME), the one-home rule for path
-  building, and the boot-time shell hydration that keeps PTY + headless + read
-  side in agreement.
+| When contributing | Skill |
+| --- | --- |
+| Write or review code, tests, or coverage exclusions | `cl_code-conventions` |
+| Locate an implementation or decide where shared code belongs | `cl_reuse-shared-logic` |
+| Check a reported gap or proposed fix against the current code | `cl_verify-the-premise` |
+| Resolve an unclear user outcome | `cl_scope-the-ask` |
+| Choose checks or verify the installed build | `cl_verify-changes` |
+| Change an agent prompt or output schema | `cl_manage-prompts` |
+| Publish a package release | `cl_release` |
+| Change a verdict, artifact, repair rule or coverage calculation | `cl_run-evidence-invariants` |
+| Add, change or resize an MCP tool | `cl_add-mcp-tool` |
+| Propagate a run-loop change to agent instructions and installed skills | `cl_sync-agent-surfaces` |
+| Derive Flight progress, including stages completed independently | `cl_flight-progress-model` |
+| Change a sample suite installed by init | `cl_add-sample-feature` |
+| Add a durable background job that can reopen or recover | `cl_async-task-ux` |
+| Build or restyle a web view | `cl_ui-design-philosophy` |
+| Review an existing screen or screenshot | `cl_design-feedback` |
+| Deep-link a view or restore a dialog on reload | `cl_route-every-surface` |
+| Publish a state change through its owning store and event stream | `cl_ws-driven-state` |
+| Verify open views and connected agents stay current or recover | `cl_live-state-sync` |
+| Display live or historical agent work | `cl_surfacing-agent-work` |
+| Resolve a Claude or Codex transcript path or diagnose an empty viewer | `cl_locate-agent-session-logs` |

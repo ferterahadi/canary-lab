@@ -1,3 +1,4 @@
-display_name: Canary Lab Portify
-short_description: Make a feature concurrency-ready (injectable ports).
-default_prompt: Use $canary-lab-portify to make a Canary Lab feature's ports injectable and verified by double-boot.
+interface:
+  display_name: "Canary Lab Portify"
+  short_description: "Make a feature concurrency-ready (injectable ports)."
+  default_prompt: "Use $canary-lab-portify to make a Canary Lab feature's ports injectable and verified by double-boot."

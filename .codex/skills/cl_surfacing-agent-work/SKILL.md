@@ -1,6 +1,6 @@
 ---
 name: cl_surfacing-agent-work
-description: Use when building or changing any UI that shows an agent's progress or output (live or historical), when choosing how to stream agent output, or when a user says an agent view "looks stuck" / "I can't see the output". Prevents designing a viewer before knowing what the agent actually produces.
+description: Show agent activity in the Canary UI. Choose a source for server-spawned transcripts, streamed answers, or external progress.
 ---
 
 <!-- GENERATED FROM .claude/skills — DO NOT EDIT.
@@ -41,7 +41,11 @@ viewer may show only the final block. If the user needs to watch answer text
 arrive, use a supported stdout stream; if they need real read/tool steps, give
 the task inputs the agent must inspect and verify that it actually uses tools.
 
-## Two transports — pick the one that fits the shape
+## External work
+
+Check ownership before looking for a spawn. For external discovery repair, `DiscoveryRepairActivity.tsx` feeds `AgentSessionView` the external owner and the task's recorded progress rows. Show real milestones in the already-open Tests column. A conversation link identifies the session; it supplies no progress by itself. Reopen or reconnect to the same task ID to recover history. Never invent transcript events for an external client.
+
+## Server-spawned transports
 
 | Transport | What it is | Good for | Cannot |
 | --- | --- | --- | --- |
@@ -78,16 +82,6 @@ in-flight job is why "refresh during generating loses the state" even though the
 header still says *Generating*. One owner for the job lifecycle; every panel reads
 it (see [[cl_ui-design-philosophy]] "One owner for a long-lived lifecycle" and
 [[cl_async-task-ux]]).
-
-## Common mistakes
-
-| Mistake | Symptom | Fix |
-| --- | --- | --- |
-| Mounted a tool-loop timeline on a one-shot agent | "1 event", looks stuck | Classify first; stream-json stdout → live log for one-shots |
-| Promised "watch it think/read" for an agent with no tools | User bounces twice | State the shape up front; scope the view to it |
-| File-tail viewer expected to token-stream | Only the prompt shows until completion, then the view closes | Use stdout stream-json for the live token feel |
-| Persisted view+feature but not the running job | Refresh mid-job → empty ledger | Rehydrate the active job on mount |
-| Deferred the core "see the agent" ask with a flat-log placeholder | "the toggle does nothing" | Do it properly or surface the real constraint |
 
 ## Verify
 

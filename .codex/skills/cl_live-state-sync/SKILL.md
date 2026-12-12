@@ -1,6 +1,6 @@
 ---
 name: cl_live-state-sync
-description: Use whenever a Canary Lab change affects state shown in an open UI or consumed by a connected Claude/Codex workflow, including documents, test files, run results, jobs, and derived coverage. Requires live delivery and recovery without manual refresh; also use for stale-view reports.
+description: Repair stale open views or connected agents. Verify automatic delivery, derived state, and recovery after missed updates.
 metadata:
   internal: true
 ---
@@ -69,70 +69,9 @@ idle turn. Verify the actual client-visible response/wait path, name unsupported
 capabilities honestly, and document the fallback. Receiving new state does not
 authorize the agent to start unrelated work or an unrequested rerun.
 
-The expensive mistake on this codebase: **gating a real-time UI transition on a
-single broadcast push.** The server persisted the new state correctly and emitted a
-`*-updated` workspace event; the dialog was supposed to flip (text progress →
-`AgentSessionView`) when that event arrived. It didn't — the broadcast simply wasn't
-delivered to that client — so the panel stayed on the old view until the user hit
-refresh, at which point the page-load REST read carried the truth the push had
-dropped. The fix wasn't "debug the push"; it was **stop depending on it alone.**
+## Recover a missed update
 
-## The diagnostic fingerprint
-
-> "It only updates after I refresh the page."
-
-If reload shows the right state, the read path can obtain it. That does not prove
-that the writer emitted a signal, that all consumers subscribed, or that reconnect
-recovery works. Inspect the complete producer → event → invalidation → reader →
-render chain before choosing the fix.
-
-## Delivery and recovery channels
-
-| Channel | Nature | Trust for a correctness-critical transition? |
-| --- | --- | --- |
-| **Broadcast push** — a workspace/fan-out event (`*-created/-updated/-deleted`) to every connected client | Best-effort, one-shot, no per-client replay; a dropped/late frame is silently lost | **No, not alone.** Great as a fast-path hint, never the sole trigger |
-| **Task-scoped stream** — the per-job WS already watching this job | Provides object-scoped signals; still needs reconnect recovery | Use its state changes/completion to refetch authoritative state; resync after reconnect |
-| **Automatic scoped refetch** — read the affected record | Authoritative snapshot; still requires a trigger | Back push with a reliable task signal or bounded reconciliation while the view/task is active |
-
-## The rule
-
-**A UI transition that must happen may not depend solely on a broadcast push.** Back
-it with a channel you can trust:
-
-- Keep the push as the fast path (when it lands, great — flip immediately).
-- **Also** drive the same transition off the reliable per-task stream you already
-  hold: when that stream emits a signal implying the state changed, **refetch the
-  record** and let the refetched truth flip the UI. Make it **self-limiting** —
-  stop awaiting the field once it lands, and release listeners/timers when the
-  view closes or the task ends. Where no reliable task signal exists, use bounded
-  reconciliation while the view/task is active. Define and test its recovery
-  bound; do not ban a necessary fallback just because the fast path is push.
-- **Guard ordering:** ignore an older in-flight response when a newer revision or
-  selected entity has already arrived. Preserve selection, expanded rows, scroll
-  position, and unsaved edits during refresh.
-
-Worked example: the export dialog swaps to `AgentSessionView` once the
-rewrite agent pins its `sessionRef`. The reliable signal is the per-task log WS (it's
-visibly streaming the agent's lines). When a chunk matches the agent-start marker and
-the task still lacks `sessionRef`, refetch the task once; the refetched `sessionRef`
-flips the panel. The workspace-event push still flips it instantly when it *does*
-arrive — but the log-stream refetch guarantees it even when the push is lost.
-
-```
-onData: (chunk) => {
-  appendLog(taskId, chunk)
-  if (!tasksById[taskId]?.sessionRef && /<agent-start marker>/.test(chunk)) {
-    void refetchTask(taskId)        // self-limiting: stops once sessionRef lands
-  }
-}
-```
-
-**Second instance (coverage dialog):** the Docs rail must show the
-generated `_prd-summary.md` the moment generation finishes — not after a manual
-refresh. The fix was *not* the `coverage-changed` broadcast; it was bumping a
-`docsReloadKey` off the **reliable `pollJob` completion** (the per-task poll the
-dialog already holds), which the rail watches to re-list itself. Same rule: a
-must-happen update rides the channel you can trust, not the fan-out push.
+When a manual refresh fixes the view, trace the derived reader as well as the write. Workspace broadcasts have no replay. Use the owning task stream or a revisioned snapshot for catch-up on reconnect. If a task stream signals activity before a needed field appears, refetch while waiting for that field and stop once it arrives. Preserve newer responses, selections, and pending edits.
 
 ## Verify the transition, not just the persistence
 
@@ -159,30 +98,4 @@ If you genuinely can't observe the live path locally (the wire needs the
 rather than asserting it works. "Persisted + works on refresh; the live swap I
 couldn't exercise here" is the honest report.
 
-## Common mistakes
-
-| Mistake | Symptom | Fix |
-| --- | --- | --- |
-| Transition gated only on a broadcast push | "only updates after refresh" | Also refetch off the reliable per-task stream; push stays as fast path |
-| Treated push delivery as guaranteed | Intermittent stale UI, hard to reproduce | Treat broadcasts as best-effort hints; never the sole trigger for a must-happen change |
-| Refetch loop with no stop condition | Hammers `GET …/:id` for the whole job | Gate on "awaited field still missing"; stop once it lands |
-| Verified persistence, claimed live works | Ships broken; user finds it | Observe the transition mid-job without reloading, or flag it unverified |
-
-## Relationship to the neighbours
-
-- [[cl_async-task-ux]] — the server-side job contract (persistent, recoverable,
-  re-openable). This skill is the **client** half: how the open UI learns a job's
-  state changed and reacts reliably.
-- [[cl_surfacing-agent-work]] — match the agent *view* to what the agent emits; its
-  "persist the LIVE lifecycle, not just navigation" point is the rehydrate-on-open
-  cousin of this rule.
-- [[cl_ui-design-philosophy]] — "A live UI transition needs a reliable trigger, not
-  just a push" and "one owner for a long-lived lifecycle" are the design-language
-  statements of the same idea.
-
-## Verify
-
-Client live-sync logic (refetch-on-marker, self-limiting guards) is happy-dom /
-unit-testable without a live server. The actual broadcast delivery and the end-to-end
-live transition need the `canary-apply` cycle (see [[cl_verify-changes]] Tier 3 for
-who runs it). Typecheck with `tsconfig.build.json`.
+For publishing through the owning store or a file watcher, use `cl_ws-driven-state`. For the scope and live verification environment, use `cl_verify-changes`.

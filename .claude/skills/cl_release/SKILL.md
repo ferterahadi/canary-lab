@@ -26,12 +26,4 @@ and changelog with the user before `publish:package`.
    scaffold flow).
 4. **Publish**: `npm run publish:package` — refuses a dirty worktree
    (`--allow-dirty` is the escape hatch; prefer committing instead).
-5. **Tag**: `npm run tag` (`tag:force` only to move a botched tag).
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Publishing without `smoke:pack` | A broken scaffold/tarball ships; `prepack` builds but doesn't verify the scaffold flow |
-| Changelog entries in engineer-speak | The changelog promises plain language anyone can follow |
-| Forgetting the upgrade/setup note | Consumers keep stale samples or unregistered MCP tools and report "bugs" |
+5. After npm confirms publication, `npm run tag` creates and pushes the version tag and creates the GitHub release when `gh` is available. If tagging fails after publication, inspect the remote tag and release and resume that step. Moving a published tag requires separate authorization.

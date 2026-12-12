@@ -1,3 +1,4 @@
-display_name: Canary Lab
-short_description: Take a repo end to end through a Canary Lab flight.
-default_prompt: Use $canary-lab to run a Canary Lab flight — bare repo to a green, covered, healed run plus evaluation export.
+interface:
+  display_name: "Canary Lab"
+  short_description: "Take a repo end to end through a Canary Lab flight."
+  default_prompt: "Use $canary-lab to run a Canary Lab flight — bare repo to a downloadable Report with the recorded run verdict."

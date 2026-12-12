@@ -1,19 +1,11 @@
 ---
 name: cl_locate-agent-session-logs
-description: Use whenever you touch how Canary finds, reads, or builds a path to a claude/codex CLI session log (the JSONL behind AgentSessionView), before recomputing any ~/.claude/projects/... or ~/.codex/sessions/... path by hand, or when an agent view is "blank" / "stuck" / "only works on my machine".
+description: Locate a server-spawned Claude or Codex transcript, or diagnose a blank session viewer after checking the activity source.
 ---
 
 # Canary Lab — Locating Agent Session Logs
 
-Not for designing what an agent viewer *shows* → `cl_surfacing-agent-work`. And note
-MCP external runs have no session log at all — a blank `ExternalXXXPanel` is not a
-path bug.
-
-Canary never scrapes a terminal to display agent output. Each agent CLI
-**writes its own JSONL transcript to disk**; Canary just needs the *path*, then
-`loadAgentSession` parses it and `AgentSessionView` renders it. Every bug in this
-area is really "Canary looked in the wrong place" → a silently-blank viewer that
-reads as *"the agent produced nothing"* rather than *"we couldn't find the log"*.
+Check the activity source on the task record first. A server-spawned CLI can have a local JSONL transcript. External work may have session metadata and a durable task log. Discovery repair renders those progress events in `AgentSessionView`; use `cl_surfacing-agent-work` for that path.
 
 ## Where each CLI writes (hardcoded knowledge, not discovered)
 
@@ -77,14 +69,7 @@ otherwise.)
   literals belong in exactly two places** — the fallback inside the two
   resolvers. If a literal appears anywhere else on a path that will be *read
   back* to find a log, it's a stray; fold it into the resolver.
-  Known occurrences *outside* this rule's scope: the skill-install destination
-  paths in `apps/cli/agent.ts` (`path.join(home, '.codex'|'.claude', 'skills',
-  …)`) and the CLI-presence detection checks in `apps/cli/setup.ts`
-  (`fs.existsSync(path.join(homeDir, '.codex'|'.claude'))`). These are
-  install-time paths, not session-log lookups — but note they currently
-  ignore `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so a relocated config home gets
-  skills installed under the default dotdir. If you touch them, route through
-  the resolvers rather than adding more literals.
+  Skill installation and client detection are separate from transcript lookup.
 
 ## Why lookup stays correct: everything keys off `process.env`
 
@@ -127,9 +112,7 @@ env already carries the vars (the common case — no shell spawned).
 
 ## Failure-mode triage (user says "the agent view is blank")
 
-1. Is this the **MCP external path**? Then there's no log to find — the client
-   submits results via `submit_external_*`; AgentSessionView isn't the surface.
-   (See `cl_surfacing-agent-work`.)
+1. External task: inspect the recorded owner, task ID, progress events and their delivery to the viewer before searching for a local file.
 2. Server-spawned path: does the log file exist on disk where the resolver looks?
    Check `CLAUDE_CONFIG_DIR` / `CODEX_HOME` in the env the **server** runs under
    vs. what the agent's shell resolves.

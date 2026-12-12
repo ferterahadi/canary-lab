@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
+import { z } from 'zod'
+import { createCanaryLabToolRegistry } from '../web-server/src/mcp/tool-registry'
+import { CLIENT_KIND } from '../web-server/src/mcp/tool-support'
+import type { CanaryLabMcpDeps } from '../web-server/src/mcp/tool-schemas'
+import type { CanaryLabMcpToolName } from '../web-server/src/mcp/tool-profiles'
 import os from 'os'
 import path from 'path'
 import { recordManagedSkill } from './agent-skill-ownership'
@@ -175,14 +180,25 @@ describe('canary-lab agent install', () => {
     ])
     const allSkillPaths = skillNames.flatMap(mirrors)
     expect(allSkillPaths).toHaveLength(24)
+    // Validate the examples against the installed dispatcher's schemas without
+    // starting a run or claiming a real user's work.
+    const registry = createCanaryLabToolRegistry({
+      deps: {} as CanaryLabMcpDeps,
+      clientKindInput: CLIENT_KIND.default('other'),
+      clientFacts: () => ({ surface: 'other', canFanOut: false, sampling: false }),
+    })
     for (const skillPath of allSkillPaths) {
       const body = fs.readFileSync(skillPath, 'utf-8')
       expect(body).toContain('mcp__Canary_Lab__exec')
       expect(body).toContain('exact `command` value')
-      expect(body).toContain(
-        '{"command":"<exact_tool_name>","arguments":{"feature":"<feature_name>"}}',
-      )
-      expect(body).toContain("This is the envelope shape, not every command's complete schema")
+      const examples = [...body.matchAll(/```json\n([\s\S]*?)\n```/g)]
+      expect(examples.length, skillPath).toBeGreaterThan(0)
+      for (const [, json] of examples) {
+        const call = JSON.parse(json) as { command: CanaryLabMcpToolName; arguments: Record<string, unknown> }
+        const tool = registry.get(call.command)
+        expect(tool, skillPath).toBeDefined()
+        expect(() => z.strictObject(tool!.config.inputSchema).parse(call.arguments), skillPath).not.toThrow()
+      }
       expect(body).toContain('only `exec` is public')
       expect(body).not.toContain('plugin connects with `full`')
     }
@@ -275,6 +291,24 @@ describe('canary-lab agent install', () => {
       expect(body).toContain('start_flight')
       expect(body).toContain('respond_flight_checkpoint')
       expect(body).toContain('do not pass `--port`')
+    }
+  })
+
+  it('resolves skill references from the installed directory in every channel', () => {
+    const home = tempDir('cl-installed-skill-links-')
+    installOrRefresh('all', { homeDir: home, log: () => undefined })
+    for (const root of [
+      path.join(home, '.agents', 'skills'),
+      path.join(home, '.claude', 'skills'),
+      path.join(home, '.canary-lab', 'agent-integrations', 'canary-lab-plugin', 'skills'),
+    ]) {
+      for (const skill of fs.readdirSync(root)) {
+        const dir = path.join(root, skill)
+        const body = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')
+        for (const [, ref] of body.matchAll(/\]\((references\/[^)#]+)(?:#[^)]*)?\)/g)) {
+          expect(fs.statSync(path.join(dir, ref)).isFile(), path.join(skill, ref)).toBe(true)
+        }
+      }
     }
   })
 

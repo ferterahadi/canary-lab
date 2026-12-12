@@ -1,6 +1,6 @@
 ---
 name: cl_route-every-surface
-description: Use whenever you add a new page/view or a dialog/modal to the web UI (apps/web), or when a user says "I want to link to X", "refresh loses my place", "make this bookmarkable", "this dialog doesn't survive reload". Every page and cold-load-coherent dialog gets a URL param.
+description: Make a Canary view or dialog deep-linkable. Decide what survives a cold load and what stays local to its tab.
 ---
 
 # Route Every Surface — A New Page/Dialog Gets a URL
@@ -53,57 +53,9 @@ needed for new routes.
 A new dialog is almost always **URL-only** (the `dialog` param). Do not mirror
 dialog open-state to localStorage or broadcast it cross-tab.
 
-## Current URL schema
+## Find the current URL schema
 
-```
-?view=coverage&feature=checkout                    → coverage page
-?feature=checkout&run=7cvh                          → run selected in detail pane
-?feature=checkout&dialog=config                     → feature config (Playwright — the no-tab default)
-?feature=checkout&dialog=config&tab=ports           → feature config, on a named tab
-?feature=checkout&dialog=verification               → Verify-config dialog
-?feature=checkout&dialog=flight-start               → flight stage-entry launcher (feature-scoped)
-?feature=checkout&dialog=flight-fresh               → same launcher in START-FRESH intent
-?dialog=flight-new                                  → new-flight launcher (intent + repo picker)
-?dialog=demo                                        → demo chooser (needs only GET /api/onboarding)
-?dialog=settings                                    → Project Settings (needs only GET /api/project-config)
-?view=flights&flight=fl_abc                         → flight detail (omit flight = flights list)
-?view=flights&flight=fl_abc&stage=docs              → that flight, on a named stage (omit = follow-mode)
-?dialog=notifications                               → notifications center
-?dialog=tests-review&reviewFile=e2e/cart.spec.ts    → changed-tests review focused on a file
-?dialog=settings&models=codex                      → Project Settings with Codex models open
-?feature=checkout&run=7cvh&test=cart%20fails        → run detail focused on a failure
-?feature=checkout&run=7cvh&tests=recorded           → recorded tests for that run
-?feature=checkout&run=7cvh&runtab=changes           → arrival: the run's Changes dialog
-?feature=checkout&run=7cvh&changes=1                → the run's Changes dialog open (legacy rview=run-wide reads as this)
-?feature=checkout&run=7cvh&runtab=results&test=cart%20fails&attempt=2&journal=entry
-                                                    → that test's dialog on its 2nd run, its journal entry open
-?feature=checkout&run=7cvh&runtab=results&test=cart%20fails&ttab=artifacts
-                                                    → that test's dialog on its Artifacts tab
-?feature=checkout&run=7cvh&runtab=results&test=cart%20fails&cycle=2
-                                                    → older link: the run that checked repair cycle 2
-?feature=checkout&run=7cvh&runtab=services&svc=api&exec=3&lines=120-140
-                                                    → api's retained log for execution 3, lines highlighted
-```
-
-`RouteDialog = 'config' | 'verification' | 'flight-start' | 'flight-fresh' |
-'flight-new' | 'demo' | 'settings' | 'tests-review' | 'notifications'`.
-`flight` only qualifies `view=flights` (absent = the flights landing list), and
-`stage` only qualifies an open flight. `tab` only qualifies `dialog=config`;
-`models` only qualifies `dialog=settings`; `review*` params only qualify
-`dialog=tests-review`; `test`, `runtab`, and `tests` qualify a selected run.
-Inside a run, the detail reports the reader's place (`RunLocation`: `runtab`,
-`rview`, `changes`, `test`, `attempt`, `cycle`, `ttab`, `journal`, `svc`, `exec`/`lines`/`match`) through
-`setRunLocation`; each qualifier is gated on the one it belongs to, a reported
-place supersedes the arrival that opened the run, and a stale name is explained
-by the view (`stale-*-link`) rather than dropped. Embedded run details pass no
-`onLocationChange` and stay unrouted.
-`from` records the flight a workspace/coverage drill-through came from and is
-dropped on the flights view. `persistView`/`readPersistedView` own these gates.
-Because the config dialog is qualified by the DURABLE `feature` param, any opener
-that opens it for a feature other than the selected one must `setSelectedFeature`
-too — otherwise the deep link names the wrong suite.
-`wf`, `task` and `draft` are tombstoned qualifiers (see Gotchas). Unknown
-dialog values are ignored on read.
+Read `RouteDialog`, `DIALOGS`, `readPersistedView` and `persistView` in `apps/web/src/shared/lib/workspace-view-state.ts`. Use its round-trip tests for concrete query strings and legacy names. If adding a qualifier, preserve older links and clear the qualifier when leaving its owning dialog.
 
 ## Checklist — adding a new page
 

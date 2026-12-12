@@ -1,3 +1,4 @@
-display_name: Canary Lab Export
-short_description: Export a terminal run as an evaluation archive.
-default_prompt: Use $canary-lab-export to export a Canary Lab run as an evaluation archive.
+interface:
+  display_name: "Canary Lab Export"
+  short_description: "Export a terminal run as an evaluation archive."
+  default_prompt: "Use $canary-lab-export to export a Canary Lab run as an evaluation archive."

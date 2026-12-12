@@ -1,6 +1,6 @@
 ---
 name: cl_run-evidence-invariants
-description: Use when touching anything that produces or reports a run's verdict — pass/fail counts, result parsing, heal prompts and modes, run artifacts and retention, evaluation exports, or coverage math. The rules that keep Canary Lab's output evidence rather than an agent's self-report.
+description: Change how runs produce or report counts, artifacts, heal rules, coverage claims, or evaluation verdicts.
 ---
 
 <!-- GENERATED FROM .claude/skills — DO NOT EDIT.
@@ -27,7 +27,7 @@ green.** A test edited into passing is the exact failure this product exists to 
 - Spawned auto-heal: the directive lives in `MODE_COPY` in
   `apps/web-server/src/features/runs/logic/runtime/auto-heal.ts` — `service` mode says
   "Fix service/app code, not tests." Pinned by `auto-heal.test.ts`.
-- External/MCP: `REPAIR_INSTRUCTIONS` (`mcp/server.ts`) + the shipped
+- External/MCP: `apps/web-server/prompts/mcp-repair-instructions.md` and the tool-result steering + the shipped
   `canary-lab-run` skills. Pinned by `mcp/repair-guardrail.test.ts`.
 - **The one deliberate exception**: auto-heal's `test` mode, selected by
   `detectHealMode` only when the run has **zero editable repos** (`repoPaths` empty) —
@@ -102,13 +102,3 @@ green.** A test edited into passing is the exact failure this product exists to 
    and then `cl_sync-agent-surfaces` for the surfaces that must agree.
 3. Did you change the run loop's observable behavior? Tier 4 in `cl_verify-changes` —
    drive `storefront-journey` end to end and read the counts off a real result.
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Deriving passed as `total - failed` "because the list is right there" | Never-run tests silently become passes — the product's core claim breaks |
-| Widening auto-heal `test` mode beyond zero-editable-repos | The agent is told to edit specs on a feature that has app code — sanctioned test-weakening |
-| Softening the repair rule's wording in a prose cleanup | It's a guardrail, not copy; the guardrail tests exist because prose is deletable |
-| Adding artifact retention limits | Evidence the user expected to still be there is gone; runs stop being independently checkable |
-| Healing a failed run before exporting it | The export now describes a run that didn't happen |

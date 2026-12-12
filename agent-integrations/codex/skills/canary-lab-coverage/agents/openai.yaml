@@ -1,3 +1,4 @@
-display_name: Canary Lab Coverage
-short_description: PRD summary + semantic coverage ledger for a feature.
-default_prompt: Use $canary-lab-coverage to map and measure a Canary Lab feature's requirement coverage.
+interface:
+  display_name: "Canary Lab Coverage"
+  short_description: "PRD summary + semantic coverage ledger for a feature."
+  default_prompt: "Use $canary-lab-coverage to map and measure a Canary Lab feature's requirement coverage."

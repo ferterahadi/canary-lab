@@ -1,3 +1,4 @@
-display_name: Canary Lab Author
-short_description: Create or extend a Canary Lab feature and its specs.
-default_prompt: Use $canary-lab-author to create or extend a Canary Lab feature and write its specs.
+interface:
+  display_name: "Canary Lab Author"
+  short_description: "Create or extend a Canary Lab feature and its specs."
+  default_prompt: "Use $canary-lab-author to create or extend a Canary Lab feature and write its specs."

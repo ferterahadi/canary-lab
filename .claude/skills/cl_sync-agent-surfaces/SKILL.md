@@ -1,6 +1,6 @@
 ---
 name: cl_sync-agent-surfaces
-description: Use after changing run-loop semantics — collision/queue choices, boot sessions, heal claims, signal/rerun rules, pass counts, or the fix-the-app-not-the-test repair rule — or when auditing whether MCP instructions, tool results, and the shipped agent skills still agree.
+description: Keep external run-loop behavior consistent across MCP instructions, tool results, and installed Canary skills.
 ---
 
 # Syncing Canary Lab's Agent-Facing Surfaces
@@ -40,19 +40,7 @@ time; never trust a number written here.
 | 3 | Shipped run-loop skills | `canary-lab-run/SKILL.md` in all three channels (locate them with the grep) | The full external loop: claim → wait → fix → signal |
 | 4 | Other shipped skill families | `canary-lab{,-verify,-author,-coverage,-portify,-export}/SKILL.md` | Touch only when the changed semantic is theirs — grep decides |
 
-Channel differences to preserve when editing #3/#4:
-
-- **codex** — the `SKILL.md` is a **byte-identical copy** of the Claude one,
-  `type: skill` frontmatter included. Codex-specific addressing lives in the
-  sibling `agents/openai.yaml` (only the codex channel has it) — never touch
-  that file when syncing a semantic. Procedure: edit the Claude file, then
-  copy it over the codex one (`cp`), keeping `agents/openai.yaml` in place.
-- **plugin** — also a **byte-identical copy** of the Claude file (confirm with
-  `diff -q` before you start). Same procedure: edit the Claude file, then `cp`
-  it over the plugin one.
-- Key phrases are pinned across all three mirrors by `apps/cli/agent.test.ts`
-  ("instructs agents to verify fixes with signal_run…") — run it after syncing.
-- Neither skill passes `client_kind` — the bridge auto-detects it from the connection.
+Edit workflow instructions and linked references under `agent-integrations/claude/skills/`; `npm run gen:skills` mirrors the Markdown to Codex and plugin channels. Codex picker metadata lives in `agents/openai.yaml`. Search all `*.md` under the source tree because recovery instructions can live in a reference. Run `node tools/gen-codex-skills.mjs --check` and the CLI agent tests before packaging. The bridge detects `client_kind`.
 
 ## Semantics that must agree everywhere
 
@@ -93,17 +81,8 @@ Channel differences to preserve when editing #3/#4:
    ```
    (useful keywords: `repo_collision_requires_choice`, `boot_session`, `queued`,
    `claimSuppressed`, `statusLine`, `wait_for_heal_task`, `isolation`, `provably wrong`)
-4. Update every hit, preserving the channel differences above.
+4. Update the owning sources and regenerate the mirrors.
 5. Tick a checklist with **one row per file the grep returned** — a file that should
    express the semantic and has zero hits is a *finding*, not a pass.
 6. Verify: `npx vitest run apps/web-server/src/mcp` (includes the repair-guardrail test),
    then read the changed SKILL.md diffs side by side.
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Working from a hardcoded surface list | You edit the umbrella `canary-lab` skill while the run loop in `canary-lab-run` stays stale — the exact drift this skill exists to prevent |
-| Updating instructions but not tool results (or vice versa) | Skill-less clients follow results, skill-carrying clients follow prose — they diverge |
-| Rewording the repair rule "for clarity" | It's a guardrail, not copy. Weakened wording is how "fix the app" quietly becomes "make it green" |
-| Hand-editing the codex `SKILL.md` independently | It must stay a byte copy of the Claude file — edit Claude, then `cp`; codex identity lives in `agents/openai.yaml`, not the frontmatter |

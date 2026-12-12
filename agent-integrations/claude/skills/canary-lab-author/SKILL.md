@@ -1,6 +1,6 @@
 ---
 name: canary-lab-author
-description: Use when creating or extending a Canary Lab feature by hand — "create a feature for X", "add test cases to <feature>", "capture the env files", "switch the feature's branch" — through the author MCP tools (create_feature, capture_feature_env_files, write_envset, start/update/apply_external_draft, get_feature_repo_status, checkout_feature_repo_branch). For docs/PRD/coverage use canary-lab-coverage; for full onboarding of a bare repo use canary-lab (flight).
+description: Create a Canary Lab suite, write or extend its Playwright specs, capture envsets, or change its repo branch. Use for authoring tests that are missing.
 type: skill
 ---
 
@@ -9,33 +9,6 @@ type: skill
 ## Generated service output
 
 When a service writes logs or current-state metadata inside the suite, trace the writer and reader. In the config object in `feature.config.cjs`, declare only its generated outputs, for example `generatedFiles: ['logs/receiver/current.json', 'logs/receiver/receiver-*.jsonl']`. The tests must still read the live service output when executed from the run snapshot. Keep fixtures, expected results, helpers and config under review. Changing the declaration is itself a reviewable edit.
-
-## MCP Invocation
-
-Setup and the plugin expose one public Canary Lab MCP tool: `exec` (usually
-rendered as `mcp__Canary_Lab__exec`). Every
-Canary Lab tool name below is the exact `command` value, not a separate public
-tool. For a feature-scoped command, replace both placeholders in this shape:
-
-```json
-{"command":"<exact_tool_name>","arguments":{"feature":"<feature_name>"}}
-```
-
-This is the envelope shape, not every command's complete schema. Add the
-fields that command declares inside `arguments`; call `describe_tool` when a
-field is uncertain.
-
-Never invent a wrapper verb such as `learn` or `call`, embed JSON in a command
-string, or turn arguments into flags. Keep fields such as `confirm: true` inside
-`arguments`. Use `list_tools`, `search_tools`, or `describe_tool` as the
-`command` when discovery is needed. A deliberately selected focused or `full`
-profile still exposes atomic tools for debugging; the setup-installed path is
-`compact` + `exec`.
-
-This client writes the specs; Canary Lab is the control plane and artifact
-store. These tools arrive via the Canary Lab MCP server. If this client is
-already connected (the plugin connects with `compact`), skip this step. To
-configure the same connection manually: `npx canary-lab mcp --profile compact`.
 
 ## Arguments
 
@@ -47,19 +20,26 @@ and never rename it to dodge a collision.
 
 ## Workspace Bootstrap
 
-1. Find the LIVE server first: read `~/.canary-lab/active-servers.json`, which records `projectRoot`, `port` and `pid` for every UI that registered. A stopped server's entry LINGERS — the file is only rewritten when the next server registers — so an entry is a candidate, not proof: the health check below is what confirms it. One entry → that is your server and its `port`. Several → take the one whose `projectRoot` is the workspace the user means. None → fall back to `~/.canary-lab/workspaces.json` (Windows: `%USERPROFILE%\.canary-lab\workspaces.json`): one workspace → use it, several → ask which, none → ask the user to run `npx canary-lab setup`. Do NOT start from a guessed port.
-2. Then CONFIRM it is the right server: `curl -s http://127.0.0.1:<port>/mcp/health` and check that `projectRoot` is the workspace you intended. A healthy response does **not** settle the question on its own — a stale UI left behind by a demo or a tarball smoke test answers a port just as convincingly as the right one, and that is how a flight ends up running in someone's throwaway workspace. `projectRoot` matches what you intended → continue and tell the user which workspace. It names a DIFFERENT workspace → this is the wrong server; go back to step 1 rather than adopting it. It is under a temp directory (`/tmp`, `/private/var/folders`, `%TEMP%`) → never auto-select it; those are throwaway demo workspaces, so use one only when the user names it explicitly. Only when no live server serves the workspace you want does one need starting.
-3. If the health check fails, start `npx canary-lab ui` from the workspace in a visible long-running terminal; if this client cannot run long-lived commands, ask the user to run `npx canary-lab ui` from the workspace and confirm when it's up.
-4. Do not reflexively call `list_features` or `list_runs` after health. For random or new feature creation, call `create_feature` directly with a unique feature name; use `list_features` only to discover or choose an existing feature.
-5. A healthy `/mcp/health` means the server is live. On the setup-installed `compact` profile, atomic names such as `get_feature_coverage` are deliberately absent from `tools/list`; only `exec` is public. Call `exec` with `{"command":"list_tools","arguments":{}}` before concluding the connection is missing. Only an unknown-tool error for `exec` means this session is not connected — ask the user to run `npx canary-lab setup --force` and reconnect/restart the client, then retry. Never drive `/mcp` with a hand-written HTTP/JSON-RPC client (curl included; the health check above is the only direct HTTP use): a custom client bypasses client detection and reconnect handling.
+Once per connection, match the intended workspace to `projectRoot` in `~/.canary-lab/active-servers.json` and confirm it at `GET /mcp/health` on the recorded port. Recheck after a reconnect or workspace change. If no live entry matches, consult `~/.canary-lab/workspaces.json`; resolve ambiguity with the user. Use a temporary workspace only when explicitly named. For a registered but stopped workspace, start `npx canary-lab ui` there (do not pass `--port`), then verify the root. An empty registry needs `npx canary-lab setup`.
+
+In the setup-installed compact profile, only `exec` is public (`mcp__Canary_Lab__exec`). Use the exact `command` value and replace the example suite, run or session with the real one. Example for an existing suite draft:
+
+```json
+{"command":"start_external_draft","arguments":{"feature":"checkout","session_id":"<session>"}}
+```
+
+On invalid arguments call `describe_tool` with `{"command":"<tool-name>"}` and correct the call. Use the native connector; health is the only direct HTTP request. If `exec` itself is missing on a compact connection, reconnect after `npx canary-lab setup --force`. Explicit focused/full profiles expose individual tools.
+
+Do not reflexively call `list_features` or `list_runs` after health. For random or new feature creation, call `create_feature` directly with a unique feature name.
 
 ## Create or Extend a Feature
 
 1. Pick the path by what the request names:
-   - **Extending an EXISTING feature** ("author tests for <feature>", "add a test for the missing behavior"): do NOT call `create_feature` — the feature and its skeleton already exist. To choose WHAT to test, `get_feature_coverage(feature)` names the untested / path-incomplete requirements (that IS the "choose a gap" step), and `list_feature_docs(feature)` points at the requirement docs behind them. Author the new spec straight into `<workspace>/features/<feature>/e2e/`, and tag it with the requirement it covers — `test('…', { tag: ['@req-R2'] }, …)` — so the gap actually closes in the coverage ledger.
+   - **Extending an EXISTING feature** ("author tests for <feature>", "add a test for the missing behavior"): do NOT call `create_feature` — the feature and its skeleton already exist. To choose WHAT to test, `get_feature_coverage(feature)` names the untested / path-incomplete requirements (that IS the "choose a gap" step), and `list_feature_docs(feature)` points at the requirement docs behind them. Plan the new spec under `<workspace>/features/<feature>/e2e/`, and tag it with the requirement it covers — `test('…', { tag: ['@req-R2'] }, …)` — so the gap actually closes in the coverage ledger.
    - **Creating a NEW feature**: call `create_feature` directly with a unique feature name. It creates the skeleton files and returns test-file rules, envset schema, and next-step tool hints. Do not call `list_features` just to avoid collisions; if the name you INVENTED already exists, retry `create_feature` with a different unique name — but never rename away from a feature the user asked for (that is the extending path above).
-2. If the user asks to preserve existing `.env`, `.env.dev`, `application.properties`, or similar repo config files, inspect the source repo enough to identify the files, then call `capture_feature_env_files`. Do not paste secret values into chat; Canary Lab returns redacted previews only. `write_envset` fills in or corrects individual envset values (it is confirm-gated).
-3. Author or edit specs under `<workspace>/features/<feature>/e2e/` — the Canary Lab WORKSPACE, not the product repo under test.
+2. Before writing specs, call `start_external_draft(feature, session_id)` with a useful `conversation_name`. If `getting_started_busy` is returned, follow the existing owner before making any edits. Keep the returned `draftId`; publish progress with `update_external_draft_stage` while authoring and validating. Canary shows this work on the suite’s Flight page. For a config-only request, perform the requested config operation directly.
+3. If the user asks to preserve existing `.env`, `.env.dev`, `application.properties`, or similar repo config files, inspect the source repo enough to identify the files, then call `capture_feature_env_files`. Do not paste secret values into chat; Canary Lab returns redacted previews only. `write_envset` fills in or corrects individual envset values (it is confirm-gated).
+4. Author or edit specs under `<workspace>/features/<feature>/e2e/` — the Canary Lab WORKSPACE, not the product repo under test.
    **Spec selection never depends on the envset.** In the suite's
    `playwright.config.*`, keep `testDir`, `testMatch`, `testIgnore`, `grep` and
    `grepInvert` as constant literals — never derived from
@@ -68,14 +48,12 @@ and never rename it to dodge a collision.
    `test.skip(process.env.VERIFICATION_ENV !== 'meta', 'needs the Meta sandbox')`,
    reading the env from the envset's own values rather than the manifest. See
    Guardrails for why.
-4. Specs must import:
+5. Specs must import:
    ```ts
    import { test, expect } from 'canary-lab/feature-support/log-marker-fixture'
    ```
-5. Call `start_external_draft` with a stable `session_id` and a useful `conversation_name` (do not pass `client_kind` — the bridge auto-detects it). This only creates a visible Canary Lab task so the user sees that this external agent session is authoring tests; it does not start an internal wizard agent. Carry the `draftId` it returns into every subsequent `update_external_draft_stage` / `apply_external_draft` call for this draft. If it returns `type: "getting_started_busy"`, a Getting Started demo already owns the workspace — follow the active target it returns; do not start another workflow.
-6. After `start_external_draft` returns, tell the user you are authoring tests and they can follow along live in the Canary Lab UI: the suite's Flight page shows this work on its Test authoring & coverage stage (that view is read-only while this client drives — it monitors, you act here). Continue writing specs locally, then call `update_external_draft_stage(draftId, stage)` as work progresses: `scaffolding`, `authoring-tests`, `validating`, `ready`, `applied`, or `error`.
-7. Call `apply_external_draft` with `draftId`, `confirm: true`, and `files: [{path, content}, …]` for the externally authored files (omit `files` if you already wrote them directly under `<workspace>/features/<feature>/e2e/` — it then validates what's on disk), so Canary Lab validates and records the applied draft. Do not ask Canary Lab to spawn another Claude/Codex agent for MCP-created authoring. On a validation error, fix the named file and re-call `apply_external_draft`.
-8. `get_feature_repo_status` / `checkout_feature_repo_branch` inspect and switch the feature's bound repo branches when the user asks to test a different branch. The status also reports where the pinned branch stands against its upstream (`upstreamSha`, `behindUpstream`, `aheadUpstream`); when it is behind, `update_feature_repo_branch(feature, repo, confirm: true)` fast-forwards the checkout to the upstream tip so the next run boots the latest commit. It refuses — and changes nothing — when the checkout is dirty, detached, on another branch, or has diverged; report the reason and let the user reconcile rather than discarding their work. A repo declared with `track: 'upstream'` in `feature.config.cjs` is fast-forwarded automatically at every run start.
+6. Call `apply_external_draft` with `draftId`, `confirm: true`, and `files: [{path, content}, …]` for the externally authored files (omit `files` if you already wrote them directly under `<workspace>/features/<feature>/e2e/` — it then validates what's on disk), so Canary Lab validates and records the applied draft. Do not ask Canary Lab to spawn another Claude/Codex agent for MCP-created authoring. On a validation error, fix the named file and re-call `apply_external_draft`.
+7. `get_feature_repo_status` / `checkout_feature_repo_branch` inspect and switch the feature's bound repo branches when the user asks to test a different branch. The status also reports where the pinned branch stands against its upstream (`upstreamSha`, `behindUpstream`, `aheadUpstream`); when it is behind, `update_feature_repo_branch(feature, repo, confirm: true)` fast-forwards the checkout to the upstream tip so the next run boots the latest commit. It refuses — and changes nothing — when the checkout is dirty, detached, on another branch, or has diverged; report the reason and let the user reconcile rather than discarding their work. A repo declared with `track: 'upstream'` in `feature.config.cjs` is fast-forwarded automatically at every run start.
 
 ## Envset source and target
 

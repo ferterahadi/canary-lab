@@ -1,6 +1,6 @@
 ---
 name: cl_ui-design-philosophy
-description: Use when building or restyling any Canary Lab web UI (apps/web) — a new panel, dialog, pill, card, or full-screen view. The design language that makes a new surface feel native: the token system, the layout precedents, and meaning-carries-the-style.
+description: Build or restyle Canary web views with the existing tokens, components, and layout precedents.
 ---
 
 # Canary Lab UI Design Philosophy
@@ -44,8 +44,7 @@ Terminal/CLI output styling is out of scope.
   second home-grown session viewer. The producer pins a session ref (Claude
   `--session-id`; Codex located by cwd + start) and exposes a REST snapshot +
   `/ws/.../agent-session` tail, as coverage does (see `cl_async-task-ux`).
-  External-client work has no server-owned JSONL; use the shared
-  `ExternalAgentCard`. Raw/cached tasks may have only progress text. Classify
+  Use `ExternalAgentCard` for external session identity. Where a task records live milestones, show them in `AgentSessionView`; discovery repair in the Tests column is the example. Raw/cached tasks may have only progress text. Classify
   the producer before promising a thinking/tool timeline (see
   `cl_surfacing-agent-work`).
 - **A live UI transition needs a reliable trigger, not just a push.** A panel that
@@ -97,5 +96,4 @@ Terminal/CLI output styling is out of scope.
 ## Verify
 
 Component behaviour is happy-dom-tested (`*.test.tsx`); the live look needs the
-`canary-apply` cycle — see `cl_verify-changes` Tier 3 for who runs it. Typecheck with
-`tsconfig.build.json`.
+`canary-apply` cycle — see `cl_verify-changes` Tier 3 for who runs it. Typecheck the web app with `npm run typecheck:web`.

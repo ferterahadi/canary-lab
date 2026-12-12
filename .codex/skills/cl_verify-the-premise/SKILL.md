@@ -1,31 +1,15 @@
 ---
 name: cl_verify-the-premise
-description: Use before acting on an unverified code claim, bug report, known gap, or assumption that several implementations behave alike.
+description: Check whether a reported bug, missing capability, or proposed fix matches the current implementation.
 ---
 
 <!-- GENERATED FROM .claude/skills — DO NOT EDIT.
      Run `npm run gen:skills` after editing the source skill (the build does this too). -->
 
-# Verify the Premise, Not Just the Mechanism
+# Establish what already works
 
-Plans, follow-ups, and bug reports are hypotheses. Confirm the reported behavior
-against today's code before changing it.
+1. State the observable claim for a concrete entry point and input. A roadmap or a failing screenshot identifies the question. The current caller, implementation and observed result establish the answer.
+2. Trace the entry point to the decision. If the owner is unclear, use `cl_reuse-shared-logic`. Search within that feature for the route, event or stored field the caller uses. A missing name alone leaves the question open.
+3. Exercise the closest behavior test or reproduce the reported case. Compare the requested path with the supported one, including the relevant lifecycle (e.g. already open versus reloaded, or current versus recorded source). For a claim about multiple callers, check each affected path.
 
-## Check
-
-- Reproduce the observable problem, not only the proposed mechanism.
-- Search for existing handlers, events, refetch paths, or alternate names.
-- Before treating several implementations alike, open every one and find the
-  lifecycle or ownership differences.
-
-If evidence disproves the premise, **stop and report that evidence. Do not build a
-second path.** A plausible, tested fix can still be unnecessary.
-
-## Warning signs
-
-- A plan is your only proof that something is missing.
-- You verified an internal mechanism but not the user-visible failure.
-- You explain an existing solution away as redundant or legacy.
-- You assume all instances match without opening them.
-
-Complements [[cl_verify-changes]], which verifies the result after a change.
+If the existing path satisfies the request, point to the caller and evidence and stop. If the helper works but the caller bypasses it, fix that link. If a supported input reaches an explicit rejection or a path with no handler for that case, name the exact limit before extending it. When the failure remains unreproduced, report the input and surface checked, and what evidence is still missing. Use `cl_verify-changes` for validation after an edit.

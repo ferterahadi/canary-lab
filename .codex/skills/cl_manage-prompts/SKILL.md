@@ -1,6 +1,6 @@
 ---
 name: cl_manage-prompts
-description: Use when adding, editing, or moving an agent prompt used by the Canary web server or an MCP initialize instruction — those instruction sources are Markdown files under apps/web-server/prompts/, never inline strings in .ts files.
+description: Add or change Canary server prompts, structured output schemas, or MCP initialize instructions.
 ---
 
 <!-- GENERATED FROM .claude/skills — DO NOT EDIT.
@@ -19,18 +19,6 @@ marker is the profile's initialize lead (the Claude Code CLI keeps only the firs
 2048 characters of a server's instructions), and the whole file is the guide that
 the `get_workflow_guide` tool returns. One home, one loader:
 [`apps/web-server/src/shared/prompts.ts`](../../../apps/web-server/src/shared/prompts.ts).
-
-## Why prompts get their own folder
-
-- **Ships via build, like templates.** `tools/prepare-assets.mjs` copies the
-  whole folder into `dist/apps/web-server/prompts/` — the same mechanism
-  `templates/project/` uses. A prompt inlined in a `.ts` file ships fine too, but
-  hides among logic instead of reading as a first-class asset.
-- **Diffable prose.** A `.md` prompt reviews like copy, not like code — no
-  string-escaping noise, no `+`/backtick clutter for a paragraph edit.
-- **One loader, one contract.** All templates share the same `{{placeholder}}`
-  substitution rules (see below) instead of five call sites each rolling a
-  slightly different `replace(/\{\{(\w+)\}\}/g, ...)`.
 
 ## Adding a new prompt
 
@@ -125,12 +113,3 @@ renders them (`renderPrompt('benchmark-study/<name>.md', …)`). They keep the
 one prompt home, yet never ship: `tools/prepare-assets.mjs` skips the folder
 and `npm run smoke:pack` fails if it reaches the tarball. Put a new
 benchmark-only prompt there, never at the flat top level.
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Inlining a new agent prompt or MCP instruction as a template literal in a `.ts` file | Works, but breaks the one-home rule — the next contributor won't think to look in `prompts/`, and it silently escapes the build's asset-copy step |
-| Hand-rolling a new `{{key}}` substitution regex | Recreates the exact duplication this module consolidated; extend `renderPromptTemplate` instead if it's missing a capability |
-| Assuming a solo-placeholder line is *always* droppable when empty | Only true for a **known** key; an unrecognized placeholder is deliberately kept (verified via `apps/web-server/src/shared/prompts.test.ts`) |
-| Forgetting `npm run smoke:pack` after adding/renaming a `.md`/`.schema.json` file | `prepare-assets.mjs`'s copy step is only proven by the tarball smoke test, same as `templates/` |

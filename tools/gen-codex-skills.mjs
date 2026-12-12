@@ -54,28 +54,47 @@ function renderAll() {
   return rendered
 }
 
-const expected = renderAll()
-
-if (process.argv.includes('--check')) {
-  const actual = fs.existsSync(targetDir) ? filesUnder(targetDir) : []
+// Shipped skill prose has one authoring tree. Codex's agents/openai.yaml
+// belongs to that channel and is never generated from Claude.
+function syncFiles(dir, expected, managed = () => true) {
+  const actual = fs.existsSync(dir) ? filesUnder(dir).filter(managed) : []
   const stale = actual.filter((rel) => !expected.has(rel))
-  const drifted = [...expected.keys()].filter((rel) => {
-    const full = path.join(targetDir, rel)
-    return !fs.existsSync(full) || fs.readFileSync(full, 'utf8') !== expected.get(rel)
+  const changed = [...expected].filter(([rel, content]) => {
+    const full = path.join(dir, rel)
+    return !fs.existsSync(full) || fs.readFileSync(full, 'utf8') !== content
   })
-  if (stale.length > 0 || drifted.length > 0) {
-    console.error('.codex/skills is out of date with .claude/skills. Run `npm run gen:skills`.')
-    for (const rel of stale) console.error(`  no longer in source: ${rel}`)
-    for (const rel of drifted) console.error(`  missing or changed:  ${rel}`)
-    process.exit(1)
+
+  if (process.argv.includes('--check')) {
+    for (const rel of [...stale, ...changed.map(([rel]) => rel)]) {
+      console.error('Skill mirror differs: %s. Run npm run gen:skills.', path.relative(REPO, path.join(dir, rel)))
+      process.exitCode = 1
+    }
+    return
   }
-  process.exit(0)
+  for (const rel of stale) {
+    const full = path.join(dir, rel)
+    fs.unlinkSync(full)
+    // Skill loaders enumerate directories. Remove an empty retired skill as
+    // well as its entrypoint, while preserving channel-owned metadata.
+    let parent = path.dirname(full)
+    while (parent !== dir && fs.readdirSync(parent).length === 0) {
+      fs.rmdirSync(parent)
+      parent = path.dirname(parent)
+    }
+  }
+  for (const [rel, content] of changed) {
+    const full = path.join(dir, rel)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, content)
+  }
 }
 
-fs.rmSync(targetDir, { recursive: true, force: true })
-for (const [rel, content] of expected) {
-  const full = path.join(targetDir, rel)
-  fs.mkdirSync(path.dirname(full), { recursive: true })
-  fs.writeFileSync(full, content)
+syncFiles(targetDir, renderAll())
+const integrations = path.join(REPO, 'agent-integrations')
+const shippedSource = path.join(integrations, 'claude', 'skills')
+const isSkillMarkdown = (rel) => rel.endsWith('.md') && rel.split(path.sep)[1] !== 'agents'
+const shipped = new Map(filesUnder(shippedSource).filter(isSkillMarkdown).map((rel) =>
+  [rel, fs.readFileSync(path.join(shippedSource, rel), 'utf8')]))
+for (const channel of ['codex', path.join('plugin', 'canary-lab')]) {
+  syncFiles(path.join(integrations, channel, 'skills'), shipped, isSkillMarkdown)
 }
-console.log(`Generated ${expected.size} file(s) in .codex/skills from .claude/skills`)

@@ -1,6 +1,6 @@
 ---
 name: cl_add-sample-feature
-description: Use when creating or editing a sample feature under templates/project/features/ — feature.config.cjs, envsets, e2e specs — or when a template change doesn't show up in a scaffolded workspace (for general pre-claim verification checks use cl_verify-changes).
+description: Change a sample suite shipped by Canary Lab init under templates/project/features, or diagnose a sample missing from a new scaffold.
 ---
 
 # Authoring Canary Lab Sample Features
@@ -121,12 +121,3 @@ Spec rules:
 6. Consumers sync scaffolded docs/skills via `npx canary-lab upgrade` (it lints
    but does not overwrite their `features/`); new-feature templates only reach
    NEW scaffolds — note upgrade-worthiness in the changelog when releasing.
-
-## Common mistakes
-
-| Mistake | Consequence |
-| --- | --- |
-| Skipping `smoke:pack` | The template never reached `dist/templates/` — consumers scaffold the old version |
-| Hardcoding a port in a spec or script | Breaks per-run allocation and concurrent runs |
-| Importing from `@playwright/test` directly | Loses the log-marker fixture — run capture can't slice failures |
-| Forgetting the production envset when `envs` lists it | Env dropdown offers an env that can't apply |

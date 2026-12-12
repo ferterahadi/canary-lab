@@ -1,3 +1,4 @@
-display_name: Canary Lab Discovery Repair
-short_description: Repair test discovery with live progress in Canary Lab.
-default_prompt: Use $canary-lab-repair-discovery to restore a suite's test list through MCP.
+interface:
+  display_name: "Canary Lab Discovery Repair"
+  short_description: "Repair test discovery with live progress in Canary Lab."
+  default_prompt: "Use $canary-lab-repair-discovery to restore a suite's test list through MCP."
