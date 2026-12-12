@@ -35,7 +35,8 @@ function target(g: FlowTopology, from: string, via: string) {
 it.each([['&&','Truthy','Falsy'],['||','Falsy','Truthy']])('preserves the bypass destination for %s across renamed calls', (op, evaluate, skip) => {
   for (const [left,right,load] of [['hasToken','isFresh','load'],['inSeason','isRipe','pick']]) {
     const g = chart('if (' + left + ' ' + op + ' ' + right + '()) await ' + load + '();')
-    const first = named(g, 'Check whether ' + left + ' is truthy'), second = named(g,'Check whether ' + right + '() is truthy')
+    const first = named(g, 'Check whether ' + left + ' is truthy')
+    const second = named(g,'Check whether ' + right + '() is truthy')
     const run = named(g,load[0].toUpperCase() + load.slice(1))
     expect(target(g,g.entry,'')).toBe(first)
     expect(target(g,first,evaluate)).toBe(second)
@@ -73,10 +74,13 @@ it.each([['??=','Nullish','Present'],['&&=','Truthy','Falsy'],['||=','Falsy','Tr
 
 it('skips the method and its arguments on a nullish receiver, and uses the fallback only when missing', () => {
   const g = chart('const x = basket()?.take(seed()) ?? refill();')
-  const receiver = named(g,'Call basket()'), gate = target(g,receiver,'')
-  const fallback = named(g,'Call refill()'), bind = named(g,'Bind x to the selected value')
+  const receiver = named(g,'Call basket()')
+  const gate = target(g,receiver,'')
+  const fallback = named(g,'Call refill()')
+  const bind = named(g,'Bind x to the selected value')
   expect(target(g,target(g,gate,'Nullish'),'')).toBe(fallback)
-  const lookup = target(g,gate,'Present'), method = target(g,lookup,'')
+  const lookup = target(g,gate,'Present')
+  const method = target(g,lookup,'')
   expect(method).toBe(named(g,'Call the method on its saved receiver with seed()'))
   const check = target(g,method,'')
   expect(target(g,check,'Present')).toBe(bind)
@@ -86,7 +90,9 @@ it('skips the method and its arguments on a nullish receiver, and uses the fallb
 
 it.each(['break','continue'])('takes a labeled %s through finally to the named outer destination', transfer => {
   const g = chart('outer: while (ready) { while (more) { try { '+transfer+' outer; } finally { clean(); } } } after();')
-  const jump = named(g,transfer+' outer'), cleanup = target(g,jump,'outer'), run = target(g,cleanup,'')
+  const jump = named(g,transfer+' outer')
+  const cleanup = target(g,jump,'outer')
+  const run = target(g,cleanup,'')
   expect(g.boxes.find(b => b.id === run)?.label).toBe('Clean')
   expect(target(g,run,transfer === 'continue' ? 'Repeat' : '')).toBe(named(g,transfer === 'break' ? 'After' : 'Ready?'))
 })
@@ -107,7 +113,8 @@ it('creates an iterator without entering the body and shows each generator entry
   expect(overview.boxes.some(b => b.label.includes('Yield'))).toBe(false)
   const definition = r.navigation!.definitions.find(d => d.name === 'harvest')!
   const g = buildFlowTopology(definition.nodes!)
-  const first = target(g,g.entry,''), pause = target(g,first,'next(value)')
+  const first = target(g,g.entry,'')
+  const pause = target(g,first,'next(value)')
   expect(definition.nodes!.find(n => n.id === pause)?.flow?.caption).toBe('Yield 1')
   expect(g.boxes.find(b => b.id === target(g,pause,'next(value)'))?.label).toBe('Return 2')
   for (const state of [first,pause]) {
@@ -118,7 +125,8 @@ it('creates an iterator without entering the body and shows each generator entry
 
 it('evaluates class keys before static setup and keeps instance and method work deferred', () => {
   const g = chart('class Ticket extends Base { static seed = make(); [key()] = later(); static { ready(); } read() { serve(); } }')
-  const base = named(g,'Evaluate base class Base'), key = named(g,'Evaluate member key key()')
+  const base = named(g,'Evaluate base class Base')
+  const key = named(g,'Evaluate member key key()')
   expect(target(g,base,'')).toBe(key)
   expect(target(g,key,'')).toBe(named(g,'Initialize static seed with make()'))
   expect(g.boxes.map(b => b.label).join(' ')).not.toMatch(/later|serve/)
@@ -135,13 +143,16 @@ it('runs enum and namespace initializers in order and skips erased declarations'
 
 it('disposes only registered resources in reverse order on success, return and failure', () => {
   const g = chart('using a = first(), b = second(); if (stop) return; work();')
-  const a = named(g,'Acquire a from first()'), b = named(g,'Acquire b from second()')
+  const a = named(g,'Acquire a from first()')
+  const b = named(g,'Acquire b from second()')
   const label = (id:string) => g.boxes.find(box=>box.id === id)?.label
   expect(target(g,a,'')).toBe(b)
   expect(target(g,a,'Error')).toBe('error-end')
   expect(label(target(g,b,'Error'))).toBe('Dispose a if registered')
-  const work = named(g,'Work'),ret = named(g,'Return')
-  const normal = target(g,work,''), failure = target(g,work,'Error')
+  const work = named(g,'Work')
+  const ret = named(g,'Return')
+  const normal = target(g,work,'')
+  const failure = target(g,work,'Error')
   expect(target(g,ret,'')).toBe(normal)
   expect(label(normal)).toBe('Dispose b if registered')
   expect(label(failure)).toBe('Dispose b if registered')
@@ -157,7 +168,8 @@ it('sends a resumed value to its binding and keeps delegated iteration open unti
   const r = read('function* pulse() { const x = yield 1; return yield* others(x); } const it = pulse();')
   const def = r.navigation!.definitions.find(d => d.name === 'pulse')!
   const g = buildFlowTopology(def.nodes!)
-  const pause = named(g, 'Yield 1'), bind = named(g, 'Bind x to the resumed value')
+  const pause = named(g, 'Yield 1')
+  const bind = named(g, 'Bind x to the resumed value')
   expect(target(g, pause, 'next(value)')).toBe(bind)
   expect(target(g, pause, 'throw(error)')).toBe('error-end')
   const delegate = named(g, 'Delegate to others(x)')
