@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } fro
 import type { ReadableSource, ReadableTest, ReaderCall, ReaderParameter, ReaderArguments } from '@shared/readable-tests/types'
 import { shortSourceLocation } from '@shared/lib/source-location'
 import type { ReadableSourceSelection } from '@/shared/ui/ReadableTestView'
-import { layoutTestFlow, type FlowSection } from '@shared/test-view/flow-layout'
+import { flowEdgeCaption, layoutTestFlow, type FlowSection } from '@shared/test-view/flow-layout'
 import { foldedTopology } from '@/shared/ui/test-flow-layout'
 import { SourceExcerptEditor } from './SourceExcerptEditor'
 import { languageFor } from './activity-log'
@@ -53,7 +53,7 @@ function Chart({ parameters, callSite, recordedTitle, sidebar, lineHighlight, ch
   const [contentHeights, setContentHeights] = useState<ReadonlyMap<string, number>>()
   const chart = useMemo<ReturnType<typeof diagramLayout>>(() => comparison ? layoutTestFlow(section.nodes, fold.topology, comparison.captions, false, contentHeights) : reader ? diagramLayout(section.nodes, fold.topology, sidebar, contentHeights) : layoutTestFlow(section.nodes, fold.topology), [section, fold, reader, comparison, sidebar, contentHeights])
   const handlerByBox = useMemo(() => new Map(chart.nodes.map(box => [
-    box.id, box.source?.kind === 'group' ? box.source.controlRole : undefined,
+    box.id, box.handler ?? (box.source?.kind === 'group' ? box.source.controlRole : undefined),
   ])), [chart])
   const branches = useMemo(() => observedBranches(section.topology, visits), [section, visits])
   const activeBoxes = active ? chart.nodes.filter(box => box.sourceId === active) : []
@@ -139,15 +139,15 @@ function Chart({ parameters, callSite, recordedTitle, sidebar, lineHighlight, ch
       {chart.edges.map((e, i) => {
         const observed = branches.has(JSON.stringify([e.from, e.to, e.label]))
         const handler = handlerByBox.get(e.to)
-        const label = handler ? [e.label, handler].filter(Boolean).join(' → ') : e.label
-        return <g key={i} className="cl-flow-edge" data-revision={comparison?.edgeSide(e)} data-from={e.from} data-to={e.to} data-error={e.label.toLowerCase() === 'error' || undefined} data-observed={observed || undefined}>
+        const label = flowEdgeCaption(e.label, handler)
+        return <g key={i} className="cl-flow-edge" data-revision={comparison?.edgeSide(e)} data-from={e.from} data-to={e.to} data-error={e.kind === 'exception' || e.kind === 'throw' || undefined} data-observed={observed || undefined}>
           {observed && <title>{e.label} branch observed in this attempt</title>}
           {e.junction ? <>
             <title>If this step throws, the exception leaves this test or helper.</title>
             <polyline points={e.points.map(p => p.x + ',' + p.y).join(' ')} />
             <circle cx={e.junction.x} cy={e.junction.y} r="1.8" />
           </> : !reader ? <polyline points={e.points.map(p => p.x + ',' + p.y).join(' ')} markerEnd={`url(#${marker})`} /> : <path d={softLine(e.points)} markerEnd={`url(#${marker})`} />}
-          {label && !e.junction && <text x={e.x} y={e.y} dy=".3em"><title>{label}</title>{sidebar && label.length > 20 ? label.slice(0, 18) + '…' : label}{observed && ' ✓'}</text>}
+          {label && !e.junction && <text x={e.x} y={e.y} dy=".3em"><title>{label}</title>{sidebar && !e.finallyPath && label.length > 20 ? label.slice(0, 18) + '…' : label}{observed && ' ✓'}</text>}
         </g>
       })}
       {chart.nodes.map(box => {

@@ -1,9 +1,10 @@
+import { FinallyEndpoints, type Completion, type FinallyPath } from './finally-flow'
 import type { ReadableFidelity, ReadableNode, ReadableSource } from '../readable-tests/types'
 
 export type GraphOrigin = { kind: 'working-tree' | 'before' | 'after' } | { kind: 'recorded-run'; runId: string }
 export type FlowRange = Omit<ReadableSource, 'snippet'>
 export type EdgeKind = 'next' | 'branch' | 'loop-body' | 'loop-exit' | 'loop-back' | 'return' | 'throw' | 'break' | 'continue' | 'exception'
-export interface FlowEdge { from: string; to: string; kind: EdgeKind; label: string }
+export interface FlowEdge { from: string; to: string; kind: EdgeKind; label: string; finallyPath?: FinallyPath }
 export interface FlowBox {
   id: string
   label: string
@@ -15,6 +16,7 @@ export interface FlowBox {
   reason?: string
   boundary?: 'declaration' | 'callback' | 'invocation'
   invocation?: string
+  handler?: 'finally'
   collapsedCount?: number
 }
 export interface FlowTopology { entry: string; exit: string; boxes: FlowBox[]; edges: FlowEdge[] }
@@ -49,12 +51,12 @@ interface Destinations {
 }
 
 /** Apply cleanup to every way out of a lexical scope, including labeled jumps. */
-function through(dest: Destinations, cleanup: (id: string, throwing?: boolean) => string): Destinations {
-  const wrap = (get: () => string) => () => cleanup(get())
+function through(dest: Destinations, cleanup: (id: string, completion: Completion) => string): Destinations {
+  const wrap = (get: () => string, completion: Completion) => () => cleanup(get(), completion)
   return {
-    returned:wrap(dest.returned), failed:() => cleanup(dest.failed(), true),
-    breakTo:dest.breakTo && wrap(dest.breakTo), continueTo:dest.continueTo && wrap(dest.continueTo),
-    labels:dest.labels && new Map([...dest.labels].map(([name, d]) => [name, {leave:wrap(d.leave), repeat:d.repeat && wrap(d.repeat)}])),
+    returned:wrap(dest.returned, 'return'), failed:wrap(dest.failed, 'throw'),
+    breakTo:dest.breakTo && wrap(dest.breakTo, 'break'), continueTo:dest.continueTo && wrap(dest.continueTo, 'continue'),
+    labels:dest.labels && new Map([...dest.labels].map(([name, d]) => [name, {leave:wrap(d.leave, 'break'), repeat:d.repeat && wrap(d.repeat, 'continue')}])),
   }
 }
 
@@ -64,6 +66,7 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
   const boxes = new Map<string, FlowBox>()
   let edges: FlowEdge[] = []
   const fragments = new Map<string, { node: ReadableNode; suffix: string; exits: FlowEdge[] }>()
+  const finalizers = new FinallyEndpoints()
   let extraCleanupPaths = 0
   function terminal(id: string, label: string) {
     boxes.set(id, { id, label, shape: 'terminal' })
@@ -91,7 +94,7 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
         edge(id, dest.failed(), 'exception', throwing ? 'Suppressed error' : 'Disposal throws')
         return id
       }
-      const tail = sequence(items.slice(index + 1), release(next), through(dest, release), suffix)
+      const tail = sequence(items.slice(index + 1), release(next), through(dest, (target, completion) => release(target, completion === 'throw')), suffix)
       // Registration takes effect only after successful acquisition and method lookup.
       const id = acquire.id + suffix
       boxes.set(id, {id, sourceId:acquire.id, range:flowRange(acquire.source), label:acquire.text, shape:'action'})
@@ -122,7 +125,7 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
         const body = sequence(node.children, repeat, { ...dest, labels, breakTo: normal, continueTo: () => repeat }, suffix)
         for (let i = edgeStart; i < edges.length; i++) {
           const back = edges[i]
-          if (back.to === id && back.kind === 'next') { back.kind = 'loop-back'; back.label = 'Repeat' }
+          if (back.kind === 'next' && finalizers.resolve(back).to === id) { back.kind = 'loop-back'; back.label = 'Repeat' }
         }
         edge(id, body, 'loop-body', 'Yes')
         if (!(node.unconditional ?? (node.loopKind === 'for' && node.flow?.label === 'Repeat'))) edge(id, successor, 'loop-exit', 'No')
@@ -154,10 +157,10 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
         const routes = new Map<string, string>()
         // A single unconditional exit from finally would lose the pending return,
         // throw, break or continue. Share a copy only for identical destinations.
-        function viaCleanup(target: string): string {
+        function viaCleanup(target: string, completion: Completion = 'normal'): string {
           if (!cleanup) return target
           const known = routes.get(target)
-          if (known) return known
+          if (known) return finalizers.enter(known, completion)
           if (routes.size && ++extraCleanupPaths > 128) {
             const boundary = cleanup.id + suffix + '/unresolved'
             boxes.set(boundary, { id: boundary, sourceId: cleanup.id, label: 'Inspect cleanup', shape: 'action',
@@ -165,9 +168,11 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
             routes.set(target, boundary)
             return boundary
           }
-          const entry = sequence([cleanup], target, dest, suffix + '/finally-' + routes.size)
+          const finalizer = cleanup
+          const exits = { ...dest, failed: () => finalizers.throws(dest.failed()) }
+          const entry = finalizers.continuation(target, resume => sequence([finalizer], resume, exits, suffix + '/finally-' + routes.size))
           routes.set(target, entry)
-          return entry
+          return finalizers.enter(entry, completion)
         }
         const guarded = cleanup ? through(dest, viaCleanup) : dest
         const after = viaCleanup(successor)
@@ -220,7 +225,7 @@ export function buildFlowTopology(nodes: ReadableNode[], includeSourceOnly = fal
   }
   const entry = terminal('start', 'Start')
   edge(entry, first)
-  return { entry, exit: end, boxes: [...boxes.values()], edges }
+  return { entry, exit: end, boxes: [...boxes.values()], edges: edges.map(e => finalizers.resolve(e)) }
 }
 
 export function buildTestFlowGraph(

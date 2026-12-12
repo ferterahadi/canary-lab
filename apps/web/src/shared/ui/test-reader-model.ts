@@ -1,6 +1,7 @@
 import type { ExtractedTest } from '@shared/extracted-test'
 import type { ReaderCall, ReaderValueTable, ReadableNode, ReadableSource, ReadableTest } from '@shared/readable-tests/types'
 import { readableStorySequenceEntries } from '@shared/readable-tests/story-source-map'
+import { sharedFinallyView } from '@shared/test-view/finally-flow'
 import { buildFlowTopology } from '@shared/test-view/flow-graph'
 import { sectionNodes, type FlowSection } from '@shared/test-view/flow-layout'
 import { testViewSource } from '@shared/test-view/render-model'
@@ -88,7 +89,15 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
         ? [{ name: match[1], line: n.source.startLine, column: n.source.startColumn ?? 1, target: child.id }]
         : []
     })
-  const topology = section.topology ?? buildFlowTopology(section.nodes)
+  let topology = section.topology ?? buildFlowTopology(section.nodes)
+  if (nodes.some(n => n.kind === 'group' && n.controlRole === 'finally')) {
+    // Older recorded graphs retain the source nodes but lack completion metadata.
+    if (section.topology && !topology.edges.some(e => e.finallyPath)) {
+      const retained = new Set(topology.boxes.map(b => b.sourceId))
+      topology = buildFlowTopology(section.nodes, nodes.some(n => n.flow?.sourceOnly && retained.has(n.id)))
+    }
+    topology = sharedFinallyView(topology, nodes)
+  }
   const ranks = new Map<string, number>()
   function depth(list: ReadableNode[], level: number) {
     for (const n of list) {
@@ -114,6 +123,7 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
       owned.set(owner.id, list)
     }
   }
+  const pendingReturns = new Set(topology.edges.filter(e => e.finallyPath?.enter === 'return' && !e.finallyPath.resume).map(e => e.from))
   const stepByBox = new Map<string, ReaderStep>()
   const boxes = topology.boxes.map((box) => {
     const node = box.sourceId && bySource.get(box.sourceId)
@@ -131,7 +141,10 @@ export function readerModel(test: ExtractedTest, file: string, section: FlowSect
         : undefined)
     const helper = call?.target ?? (children.some((s) => s.id === node.id) ? node.id : undefined)
     const nestedCalls = owned.get(node.id)?.filter(c => c !== call)
-    const label = node.flow?.caption ?? box.label.replaceAll('`', '')
+    let label = node.flow?.caption ?? box.label.replaceAll('`', '')
+    if (pendingReturns.has(box.id) && node.flow?.kind === 'return') {
+      label = label.replace(/^Return\b/, 'Prepare to return')
+    }
     stepByBox.set(box.id, {
       id: box.id,
       source: node.source,

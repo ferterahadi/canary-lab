@@ -30,17 +30,19 @@ export function foldedTopology(section: FlowSection, collapsed: readonly string[
   const topology = section.topology ?? buildFlowTopology(section.nodes)
   const counts = new Map<string, number>()
   const owners = new Map<string, string>()
+  const visibleSources = new Set(topology.boxes.map(box => box.sourceId))
+  const folded = new Set(collapsed.filter(id => visibleSources.has(id)))
   function visit(node: ReadableNode, owner?: string): number {
     if (owner) owners.set(node.id, owner)
     for (const part of node.flow?.evaluation?.nodes ?? []) {
       if (owner) owners.set(part.id, owner)
-      else if (part.id !== node.id && collapsed.includes(node.id)) owners.set(part.id, node.id)
+      else if (part.id !== node.id && folded.has(node.id)) owners.set(part.id, node.id)
     }
     if (owner && node.flow?.disposal) owners.set(node.flow.disposal.id, owner)
     if (node.flow?.resources) return node.flow.resources.reduce((n, item) => n + visit(item, owner), 0)
     if (node.kind === 'leaf' || (node.kind === 'group' && node.origin === 'helper')) return 1
     const children = node.kind === 'branch' ? node.paths.flatMap(path => path.children) : node.children
-    const next = owner ?? (collapsed.includes(node.id) ? node.id : undefined)
+    const next = owner ?? (folded.has(node.id) ? node.id : undefined)
     let count = 0
     for (const child of children) count += visit(child, next)
     if (node.kind === 'loop') {

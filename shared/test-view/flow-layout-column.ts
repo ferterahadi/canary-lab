@@ -65,7 +65,7 @@ export function layoutFlowColumn<T extends SizedBox>(boxes: T[], edges: FlowEdge
     const sign = rail.back ? -1 : 1
     const side = x + sign * (half + gutter + rail.lane * spacing(rail.back ? ends.back : ends.forward))
     const entry = { x: x + sign * (to.width / 2 - (to.shape === 'io' ? 6 : 0)), y: to.y }
-    return { ...edge, x: x + sign * (sidebar ? half / 2 : half + labelWidth / 2), y: labelY - 5,
+    return { ...edge, x: x + sign * (sidebar ? half / 2 : half + labelWidth / 2), y: labelY - 1,
       points: [start, { x, y: labelY }, { x: side, y: labelY }, { x: side, y: entry.y }, entry] }
   })
   return { nodes: placed, edges: lines, width: x + half + sideWidth(ends.forward) + margin, height: y }

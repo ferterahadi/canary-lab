@@ -5,6 +5,10 @@ import type { ReadableGroupNode, ReadableNode } from '../readable-tests/types'
 import { buildFlowTopology, flowName, type FlowBox, type FlowTopology, type TestFlowGraph } from './flow-graph'
 
 interface Box extends FlowBox { source?: ReadableNode; context?: ReadableNode }
+export function flowEdgeCaption(label: string, handler?: string) {
+  return handler ? [label, handler].filter(Boolean).join(' → ') : label
+}
+
 interface Point { x: number; y: number }
 interface Bounds extends Point { width: number; height: number }
 interface Connection { label: string; points: Point[]; x: number; y: number }
@@ -78,7 +82,10 @@ export function layoutTestFlow(nodes: ReadableNode[], topology = buildFlowTopolo
   }
   for (const { id, width, height } of boxes.values()) graph.setNode(id, { width, height })
   topology.edges.forEach(({ from, to, label }, index) => {
-    graph.setEdge(from, to, { label, width: label.length * 6, height: label ? 12 : 0, labelpos: 'c' }, String(index))
+    const target = boxes.get(to)
+    const handler = target?.handler ?? (target?.source?.kind === 'group' ? target.source.controlRole : undefined)
+    const caption = flowEdgeCaption(label, handler)
+    graph.setEdge(from, to, { label, width: caption ? caption.length * 6.5 + 10 : 0, height: caption ? 12 : 0, labelpos: 'c' }, String(index))
   })
   dagre.layout(graph)
   const placed = [...boxes.values()].map(box => ({ ...box, ...graph.node(box.id) as Bounds }))
@@ -101,7 +108,7 @@ export function layoutTestFlow(nodes: ReadableNode[], topology = buildFlowTopolo
     points[0] = perimeter(e.v, points[1], points[0])
     const last = points.length - 1
     points[last] = perimeter(e.w, points[last - 1], points[last])
-    return { ...line, points, from: e.v, to: e.w, kind: topology.edges[Number(e.name)].kind }
+    return { ...topology.edges[Number(e.name)], ...line, points, from: e.v, to: e.w }
   })
   return { nodes: placed, edges, width: graph.graph().width as number, height: graph.graph().height as number }
 }
