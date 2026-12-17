@@ -1,0 +1,171 @@
+[
+  {
+    "id": "14",
+    "title": "Logical AND",
+    "file": false,
+    "code": "if (hasToken && isFresh()) await load();",
+    "expected": "Check hasToken; falsy skips both calls. Truthy evaluates isFresh; only its truthy result reaches load.",
+    "captured": "Check whether hasToken && isFresh() is truthy    Wait for load()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 Yes \u2192 2 \u00b7 No \u2192 End   2  Error \u2192 Error \u00b7 \u2192 End   Graph gap  One decision with Yes/No paths for the whole expression. No path shows when isFresh() is skipped."
+  },
+  {
+    "id": "15",
+    "title": "Logical OR",
+    "file": false,
+    "code": "if (hasToken || isFresh()) await load();",
+    "expected": "Truthy hasToken skips isFresh and proceeds to load. Falsy hasToken requires isFresh before deciding.",
+    "captured": "Check whether hasToken || isFresh() is truthy    Wait for load()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 Yes \u2192 2 \u00b7 No \u2192 End   2  Error \u2192 Error \u00b7 \u2192 End   Graph gap  Same decision topology as AND. The || operator survives only in the label."
+  },
+  {
+    "id": "16",
+    "title": "Nullish coalescing / optional call",
+    "file": false,
+    "code": "const v = box?.read() ?? fallback();",
+    "expected": "Skip read for a nullish receiver. Evaluate fallback only if the left result is nullish; assign the selected value.",
+    "captured": "Set v to box?.read() ?? fallback()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  One binding box. No nullish or skipped-call destinations."
+  },
+  {
+    "id": "17",
+    "title": "Conditional expression",
+    "file": false,
+    "code": "const value = ok ? left() : right();",
+    "expected": "Evaluate ok, call exactly one arm, then bind its result.",
+    "captured": "Set value to ok ? left() : right()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  One binding box. The two mutually exclusive calls have no distinct paths."
+  },
+  {
+    "id": "25",
+    "title": "Labeled transfer",
+    "file": false,
+    "code": "outer: while (ready) { while (more) { break outer; } }",
+    "expected": "break outer must exit both loops.",
+    "captured": "Enter labeled statement outer",
+    "gap": "Start  \u2192 1   Graph gap  Only the label boundary appears; the nested loop exits are unresolved."
+  },
+  {
+    "id": "26",
+    "title": "Dynamic scope",
+    "file": true,
+    "code": "with (record) { read(value); }",
+    "expected": "Execute the body with record participating in name lookup; the receiver and callee can depend on runtime data.",
+    "captured": "Use record as the lookup scope",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error   Graph gap  File review identifies the with scope. Its body and dynamic name resolution are opaque."
+  },
+  {
+    "id": "36",
+    "title": "Generator and yield",
+    "file": false,
+    "code": "function* seq() { yield 1; return 2; }\nconst iter = seq();",
+    "expected": "Create a generator iterator. Its body runs on next(); yield suspends it. Calling seq alone does not yield.",
+    "captured": "Define function seq    Set iter to seq()",
+    "gap": "Start  \u2192 1   1  \u2192 2   2  Error \u2192 Error \u00b7 \u2192 End   Graph gap  Iterator creation is visible. Suspension and resumption of the generator have no dedicated edges here."
+  },
+  {
+    "id": "42",
+    "title": "Class declaration and static field",
+    "file": false,
+    "code": "class Ticket { static seed = make(); #id = 1; read() { return this.#id; } }",
+    "expected": "Evaluating the class runs make() for the static field. Instance initialization and read() wait for construction/invocation.",
+    "captured": "Define class Ticket",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  One declaration box hides the static initializer call."
+  },
+  {
+    "id": "44",
+    "title": "Enum and namespace",
+    "file": false,
+    "code": "enum Count { First = tick() } namespace Lib { export const n = boot(); }",
+    "expected": "The ordinary enum initializer runs tick; the namespace initializer runs boot in order.",
+    "captured": "Declare enum Count    Declare namespace or module Lib",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 2   2  Error \u2192 Error \u00b7 \u2192 End   Graph gap  The two declarations are named, but the initializer calls have no boxes."
+  },
+  {
+    "id": "45",
+    "title": "Using / disposal",
+    "file": false,
+    "code": "using item = acquire(); work(item);",
+    "expected": "Acquire, run work, then dispose on scope exit, including exceptional exits.",
+    "captured": "Acquire disposable resource using item = acquire()    Call work(item)",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 2   2  Error \u2192 Error \u00b7 \u2192 End   Graph gap  Acquisition is visible; the implicit disposal and its exceptional continuation have no boxes."
+  },
+  {
+    "id": "53",
+    "title": "Boolean operator used as a value",
+    "file": false,
+    "code": "const token = cached || load();",
+    "expected": "Truthy \u2192 use cached itself; falsy \u2192 call load() and use its result. The result need not be a boolean.",
+    "captured": "Set token to cached || load()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  One assignment with the || expression; there is no path for skipping load()."
+  },
+  {
+    "id": "54",
+    "title": "Nullish assignment",
+    "file": false,
+    "code": "state.limit ??= limit();",
+    "expected": "Read the field; invoke limit and assign only when it is null or undefined. Preserve zero.",
+    "captured": "Update state.limit ??= limit()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  The ??= operator survives; skipping the call and write has no separate path."
+  },
+  {
+    "id": "59",
+    "title": "Short-circuit assignment with side effects",
+    "file": false,
+    "code": "state.ready &&= refresh();",
+    "expected": "Read ready; invoke refresh and write only when the old value is truthy.",
+    "captured": "Update state.ready &&= refresh()",
+    "gap": "Start  \u2192 1   1  Error \u2192 Error \u00b7 \u2192 End   Graph gap  The assignment operator is preserved as text; its conditional call and write lack individual paths."
+  },
+  {
+    "id": "extra-or",
+    "title": "Conditional OR assignment",
+    "file": false,
+    "code": "state.ready ||= refresh();"
+  },
+  {
+    "id": "extra-and",
+    "title": "Renamed AND guard",
+    "file": false,
+    "code": "if (hasStock && fits()) await pack();"
+  },
+  {
+    "id": "extra-yield",
+    "title": "External generator advance",
+    "file": false,
+    "code": "function* samples() { yield 1; return 2; }\nconst iter = samples(); iter.next();"
+  },
+  {
+    "id": "extra-dispose",
+    "title": "Two acquisitions and early return",
+    "file": false,
+    "code": "using first = openA(); using second = openB(); if (stop) return; run();"
+  },
+  {
+    "id": "extra-clock",
+    "title": "Duration and strict threshold",
+    "file": false,
+    "code": "function weigh() { const start = performance.now(); return { elapsedMs: performance.now() - start }; }\nconst tray = weigh(); expect(tray.elapsedMs).toBeLessThan(1500);",
+    "expected": "The two readings use the same clock. The strict threshold reads \u201cunder 1.5 seconds\u201d."
+  },
+  {
+    "id": "extra-clock-rename",
+    "title": "Same duration with renamed bindings",
+    "file": false,
+    "code": "function sample() { const origin = performance.now(); return { span: performance.now() - origin }; }\nconst crate = sample(); expect(crate.span).toBeLessThan(1500);",
+    "expected": "The helper, clock binding, result and property have new names. The clock origin and threshold still establish \u201cunder 1.5 seconds\u201d."
+  },
+  {
+    "id": "extra-inclusive",
+    "title": "Inclusive threshold",
+    "file": false,
+    "code": "function weigh() { const start = performance.now(); return { elapsedMs: performance.now() - start }; }\nconst tray = weigh(); expect(tray.elapsedMs).toBeLessThanOrEqual(1500);",
+    "expected": "The same measured value now accepts equality. The caption reads \u201cat most 1.5 seconds\u201d."
+  },
+  {
+    "id": "extra-count",
+    "title": "Same names, item count",
+    "file": false,
+    "code": "function weigh() { return { elapsedMs: baskets.length }; }\nconst tray = weigh(); expect(tray.elapsedMs).toBeLessThan(1500);",
+    "expected": "The producer now reads a collection length. The threshold is 1500 and the caption has no time unit."
+  }
+]

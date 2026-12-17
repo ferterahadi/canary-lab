@@ -1,0 +1,96 @@
+<div id="canary-caption-trace">
+  <style>
+    #canary-caption-trace { display: grid; gap: calc(var(--font-size-base) * .9); }
+    #canary-caption-trace section { min-width: 0; display: grid; gap: calc(var(--font-size-base) * .4); }
+    #canary-caption-trace pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #canary-caption-trace .result { overflow-wrap: anywhere; font-weight: 500; }
+    #canary-caption-trace .trace-value { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: .2em; }
+  </style>
+  <div class="viz-controls">
+    <label class="form-label">Test source
+      <select class="form-select" data-part="scenario">
+        <option value="original">Original test</option>
+        <option value="rename">Rename base to payload everywhere</option>
+        <option value="provider">Change MetaCloud to Bird</option>
+        <option value="remove">Remove one rejection case</option>
+        <option value="success">Change one expected 400 to 200</option>
+      </select>
+    </label>
+  </div>
+  <section>
+    <h3>Source excerpts</h3>
+    <pre><code data-part="source"></code></pre>
+  </section>
+  <section>
+    <h3>What the rule reads</h3>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Evidence</th><th scope="col">Interpretation</th></tr></thead>
+      <tbody>
+        <tr><td><code>serverProvider</code> + <code>serverName</code></td><td data-part="subject"></td></tr>
+        <tr><td data-part="spread"></td><td data-part="reuse"></td></tr>
+        <tr><td data-part="statuses"></td><td data-part="match"></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section aria-live="polite" aria-atomic="true">
+    <h3 data-part="heading">Caption in both graphs</h3>
+    <div class="result" data-part="caption"></div>
+    <span class="text-small text-muted" data-part="key"></span>
+  </section>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('canary-caption-trace');
+  const part = name => root.querySelector('[data-part="' + name + '"]');
+  const select = part('scenario');
+  function render(id) {
+    select.value = Array.from(select.options).some(option => option.value === id) ? id : 'original';
+    const scenario = select.value;
+    const variable = scenario === 'rename' ? 'payload' : 'base';
+    const provider = scenario === 'provider' ? 'Bird' : 'MetaCloud';
+    const statuses = [scenario === 'success' ? 200 : 400, 400, 400, 400, 422, 400, 400];
+    if (scenario === 'remove') statuses.pop();
+    const matched = statuses.every(status => status >= 400 && status < 500);
+    part('source').textContent = [
+      'const ' + variable + ' = {',
+      "  serverName: 'invalid-server-' + key(),",
+      "  serverProvider: '" + provider + "',",
+      '  // … other fields',
+      '}',
+      'const attempts: { body: any; status: number; message: string }[] = [',
+      "  { body: { ..." + variable + ", serverName: '' }, status: " + statuses[0] + ', /* … */ },',
+      '  // … ' + (statuses.length - 1) + ' more rows',
+      ']'
+    ].join(String.fromCharCode(10));
+    part('subject').textContent = provider + ' is the literal value. Both keys start with server.';
+    part('spread').textContent = 'body starts with ...' + variable;
+    part('reuse').textContent = 'All ' + statuses.length + ' rows refer back to the same object declaration.';
+    part('statuses').textContent = statuses.join(', ');
+    part('match').textContent = matched ? 'Every row expects a 4xx response.' : 'One row expects 200. The rejection rule falls through.';
+    const output = part('caption');
+    output.replaceChildren();
+    const slot = text => {
+      const value = document.createElement('span');
+      value.className = 'trace-value';
+      value.textContent = text;
+      return value;
+    };
+    if (matched) {
+      output.append('Build the base ', slot(provider), ' ', slot('server'), ' request for ', slot(String(statuses.length)), ' rejection cases.');
+    } else {
+      output.append('Set ', slot(variable), ' to ', slot("{ serverName: 'invalid-server-' + key(), serverProvider: 'MetaCloud', … }"));
+    }
+    part('heading').textContent = matched ? 'Caption in both graphs' : 'Fallback caption · abbreviated';
+    part('key').textContent = matched ? 'Underlined words come from the source. The surrounding words are written into the rule.' : 'The fallback uses the variable name and the original object expression.';
+  }
+  function restore(state) { render(state?.modelContent?.scenario); }
+  restore(window.openai?.widgetState);
+  select.addEventListener('change', () => {
+    render(select.value);
+    window.openai?.setWidgetState?.({modelContent: {scenario: select.value}})?.catch(() => {});
+  });
+  window.addEventListener('openai:set_globals', event => {
+    if (event.detail?.globals && 'widgetState' in event.detail.globals) restore(event.detail.globals.widgetState);
+  });
+})();
+</script>

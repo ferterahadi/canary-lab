@@ -1,0 +1,179 @@
+<div id="canary-object-purpose">
+  <style>
+    #canary-object-purpose { display: grid; gap: calc(var(--font-size-base) * .9); }
+    #canary-object-purpose section { display: grid; min-width: 0; gap: calc(var(--font-size-base) * .4); }
+    #canary-object-purpose pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #canary-object-purpose .proof { display: grid; gap: calc(var(--font-size-base) * .5); }
+    #canary-object-purpose .proof-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: calc(var(--font-size-base) * .36); }
+    #canary-object-purpose .fact { font-weight: 500; }
+    #canary-object-purpose .object-title { font-weight: 500; }
+    #canary-object-purpose .caption { font-weight: 500; }
+  </style>
+  <h2>One object, five uses</h2>
+  <section>
+    <span class="object-title">Object declaration in every example</span>
+    <pre><code data-field="declaration"></code></pre>
+  </section>
+  <div class="viz-controls">
+    <label class="form-label">How the test uses the object
+      <select class="form-select" data-field="selection">
+        <option value="request">Send it through a helper</option>
+        <option value="expected">Compare a response with it</option>
+        <option value="both">Send it and compare the response</option>
+        <option value="spread">Override a field before sending</option>
+        <option value="unknown">Pass it to an unavailable helper</option>
+      </select>
+    </label>
+  </div>
+  <section>
+    <pre><code data-field="use"></code></pre>
+    <pre><code data-field="helper"></code></pre>
+  </section>
+  <hr>
+  <section><h3>Uses found by TypeScript analysis</h3><div class="proof" data-field="proof"></div></section>
+  <section aria-live="polite"><h3>Proposed graph caption</h3><p class="caption" data-field="caption"></p></section>
+  <script type="application/json" data-field="examples">{
+  "request": {
+    "declaration": "const value = { serverName: 'demo', serverProvider: 'MetaCloud' }",
+    "use": [
+      "const response = await submit(value)"
+    ],
+    "definition": [
+      "async function submit(payload: unknown) {",
+      "  return fetch('/servers', { method: 'POST', body: JSON.stringify(payload) })",
+      "}"
+    ],
+    "paths": [
+      [
+        "value",
+        "submit → parameter payload",
+        "JSON.stringify",
+        "fetch → body"
+      ]
+    ],
+    "caption": "Prepare the request body for POST /servers."
+  },
+  "expected": {
+    "declaration": "const value = { serverName: 'demo', serverProvider: 'MetaCloud' }",
+    "use": [
+      "expect(await response.json()).toMatchObject(value)"
+    ],
+    "definition": [],
+    "paths": [
+      [
+        "value",
+        "toMatchObject → expected fields"
+      ]
+    ],
+    "caption": "Define the fields the assertion expects."
+  },
+  "both": {
+    "declaration": "const value = { serverName: 'demo', serverProvider: 'MetaCloud' }",
+    "use": [
+      "const response = await submit(value)",
+      "expect(await response.json()).toMatchObject(value)"
+    ],
+    "definition": [
+      "async function submit(payload: unknown) {",
+      "  return fetch('/servers', { method: 'POST', body: JSON.stringify(payload) })",
+      "}"
+    ],
+    "paths": [
+      [
+        "value",
+        "submit → parameter payload",
+        "JSON.stringify",
+        "fetch → body"
+      ],
+      [
+        "value",
+        "toMatchObject → expected fields"
+      ]
+    ],
+    "caption": "Prepare the request body for POST /servers and reuse its fields in the assertion."
+  },
+  "spread": {
+    "declaration": "const value = { serverName: 'demo', serverProvider: 'MetaCloud' }",
+    "use": [
+      "const variant = { ...value, serverName: '' }",
+      "await submit(variant)"
+    ],
+    "definition": [
+      "async function submit(payload: unknown) {",
+      "  return fetch('/servers', { method: 'POST', body: JSON.stringify(payload) })",
+      "}"
+    ],
+    "paths": [
+      [
+        "value",
+        "Spread into a new object",
+        "Bind variant",
+        "submit → parameter payload",
+        "JSON.stringify",
+        "fetch → body"
+      ]
+    ],
+    "caption": "Set the starting fields for POST /servers."
+  },
+  "unknown": {
+    "declaration": "const value = { serverName: 'demo', serverProvider: 'MetaCloud' }",
+    "use": [
+      "await publish(value)"
+    ],
+    "definition": [],
+    "paths": [
+      [
+        "value",
+        "publish → argument 1"
+      ]
+    ],
+    "caption": "Prepare the object passed to publish."
+  }
+}</script>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('canary-object-purpose');
+  const field = key => root.querySelector('[data-field="' + key + '"]');
+  const examples = JSON.parse(field('examples').textContent);
+  const select = field('selection');
+  function render(which) {
+    const key = Object.hasOwn(examples, which) ? which : 'request';
+    select.value = key;
+    const ex = examples[key];
+    field('declaration').textContent = ex.declaration;
+    field('use').textContent = ex.use.join(String.fromCharCode(10));
+    field('helper').parentElement.hidden = !ex.definition.length;
+    field('helper').textContent = ex.definition.join(String.fromCharCode(10));
+    const proof = field('proof');
+    proof.replaceChildren();
+    for (const trace of ex.paths) {
+      const row = document.createElement('div');
+      row.className = 'proof-line';
+      trace.forEach((text, index) => {
+        if (index) {
+          const arrow = document.createElement('span');
+          arrow.textContent = '→';
+          arrow.setAttribute('aria-hidden', 'true');
+          row.append(arrow);
+        }
+        const step = document.createElement('span');
+        step.textContent = text;
+        if (index === trace.length - 1) step.className = 'fact';
+        row.append(step);
+      });
+      proof.append(row);
+    }
+    field('caption').textContent = ex.caption;
+  }
+  const restore = state => render(state?.modelContent?.objectUse);
+  restore(window.openai?.widgetState);
+  select.addEventListener('change', () => {
+    render(select.value);
+    window.openai?.setWidgetState?.({ modelContent: {objectUse: select.value} })?.catch(() => {});
+  });
+  window.addEventListener('openai:set_globals', event => {
+    if (event.detail?.globals && 'widgetState' in event.detail.globals) restore(event.detail.globals.widgetState);
+  });
+})();
+</script>
