@@ -1,5 +1,10 @@
 # Canary Lab
 
+> [!IMPORTANT]
+> **Canary Lab is deprecated and no longer maintained.** Version 2.3.8 is the final npm release. The source and published packages remain available. No further fixes or updates are planned.
+>
+> [Why I’m sunsetting Canary Lab](FAREWELL.md)
+
 [![npm](https://img.shields.io/npm/v/canary-lab.svg)](https://www.npmjs.com/package/canary-lab)
 [![license](https://img.shields.io/npm/l/canary-lab.svg)](LICENSE)
 
